@@ -579,5 +579,18 @@
     "codec_default": "default (LZ4)",
     "not_served": "Disk that serves no query",
     "not_served_help": "Inactive parts were replaced by a merge or a mutation and are deleted after a delay; detached parts were set aside and stay until someone removes them; other databases are not the one the API reads."
+  },
+  "sqlTerminal": {
+    "title": "SQL terminal",
+    "tab": "Terminal",
+    "loading": "Loading DuckDB…",
+    "ready": "Ready. Query the {{view}} view, for example: SELECT COUNT(*) FROM {{view}};",
+    "placeholder": "SQL query, Enter to run, Tab to complete",
+    "stop": "Stop query",
+    "close": "Close",
+    "truncated": "Showing {{shown}} of {{total}} rows",
+    "rows_one": "1 row",
+    "rows_other": "{{count}} rows",
+    "elapsed": "({{ms}} ms)"
   }
 }
