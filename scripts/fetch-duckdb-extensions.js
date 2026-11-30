@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const EXTENSIONS = ['httpfs']
+const EXTENSIONS = ['httpfs', 'parquet']
 const PLATFORM = 'wasm_eh'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')

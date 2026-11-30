@@ -1,6 +1,6 @@
 import { styled } from '@mui/material/styles'
 import { Layout } from 'antd'
-import { Suspense } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { Link, Outlet } from 'react-router'
 import { EasterEgg } from 'src/pages/components/EasterEgg/EasterEgg'
 import { Envelope } from 'src/pages/components/EasterEgg/Envelope'
@@ -11,6 +11,8 @@ import LayoutContext from './LayoutContext'
 import SideBar from './sidebar/SideBar'
 
 const { Content } = Layout
+
+const SqlTerminal = lazy(() => import('src/pages/components/SqlTerminal/SqlTerminal'))
 
 const StyledLayout = styled(Layout)({
   height: '100vh',
@@ -37,6 +39,7 @@ const StyledBody = styled('div')({
 })
 
 export function MainLayout() {
+  const [sqlTerminalOpen, setSqlTerminalOpen] = useState(false)
   return (
     <StyledLayout className="main">
       <LayoutContext>
@@ -62,11 +65,17 @@ export function MainLayout() {
                     <Envelope />
                   </Link>
                 </EasterEgg>
+                <EasterEgg code="sql" autohide={false} onShow={() => setSqlTerminalOpen(true)} />
               </Suspense>
             </StyledBody>
             <AppFooter />
           </StyledContent>
         </StyledMainSection>
+        {sqlTerminalOpen && (
+          <Suspense>
+            <SqlTerminal onClose={() => setSqlTerminalOpen(false)} />
+          </Suspense>
+        )}
       </LayoutContext>
     </StyledLayout>
   )
