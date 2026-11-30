@@ -585,7 +585,7 @@
     "tab": "טרמינל",
     "loading": "טוען את DuckDB…",
     "ready": "מוכן. אפשר לשאול את הטבלה {{view}}, למשל: SELECT COUNT(*) FROM {{view}};",
-    "placeholder": "שאילתת SQL, ‏Enter להרצה",
+    "placeholder": "שאילתת SQL, ‏Enter להרצה, ‏Tab להשלמה",
     "stop": "עצירת השאילתה",
     "close": "סגירה",
     "truncated": "מוצגות {{shown}} מתוך {{total}} שורות",

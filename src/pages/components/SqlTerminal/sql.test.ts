@@ -1,4 +1,4 @@
-import { formatCell, setupStatements, VEHICLE_LOCATIONS_VIEW } from './sql'
+import { formatCell, setupStatements, suggest, VEHICLE_LOCATIONS_VIEW, wordAt } from './sql'
 
 describe('setupStatements', () => {
   it('loads extensions from the given repository before creating the view', () => {
@@ -31,5 +31,43 @@ describe('formatCell', () => {
 
   it('prints plain numbers as they are', () => {
     expect(formatCell(32.07, 'Float64')).toBe('32.07')
+  })
+})
+
+describe('wordAt', () => {
+  it('finds the identifier being typed before the caret', () => {
+    expect(wordAt('SELECT line_r FROM x', 13)).toEqual({ start: 7, prefix: 'line_r' })
+    expect(wordAt('SELECT ', 7)).toEqual({ start: 7, prefix: '' })
+    expect(wordAt('count(veh', 9)).toEqual({ start: 6, prefix: 'veh' })
+  })
+})
+
+describe('suggest', () => {
+  const candidates = {
+    columns: ['line_ref', 'latitude', 'longitude'],
+    functions: ['last', 'list', 'lower'],
+  }
+
+  it('offers columns before keywords before functions, ignoring case', () => {
+    expect(suggest('L', candidates)).toEqual([
+      'latitude',
+      'line_ref',
+      'longitude',
+      'LEFT',
+      'LIKE',
+      'LIMIT',
+      'last',
+      'list',
+      'lower',
+    ])
+  })
+
+  it('offers the view name', () => {
+    expect(suggest('siri', candidates)).toEqual([VEHICLE_LOCATIONS_VIEW])
+  })
+
+  it('offers nothing for an empty prefix or a word already complete', () => {
+    expect(suggest('', candidates)).toEqual([])
+    expect(suggest('line_ref', candidates)).toEqual([])
   })
 })

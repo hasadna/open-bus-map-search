@@ -13,8 +13,20 @@ import {
 import { styled } from '@mui/material/styles'
 import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { cancelQuery, getConnection, type QueryResult, runQuery } from './duckdb'
-import { MAX_DISPLAYED_ROWS, VEHICLE_LOCATIONS_VIEW } from './sql'
+import {
+  cancelQuery,
+  getCompletionCandidates,
+  getConnection,
+  type QueryResult,
+  runQuery,
+} from './duckdb'
+import {
+  type CompletionCandidates,
+  MAX_DISPLAYED_ROWS,
+  suggest,
+  VEHICLE_LOCATIONS_VIEW,
+  wordAt,
+} from './sql'
 
 const MIN_HEIGHT = 120
 const DEFAULT_HEIGHT = 320
@@ -76,6 +88,22 @@ const ResultTable = styled(Table)({
 
 const Prompt = styled('span')({ color: '#23d18b', paddingTop: 1 })
 
+const Suggestions = styled('ul')({
+  listStyle: 'none',
+  margin: '2px 0 0 18px',
+  padding: 2,
+  width: 'fit-content',
+  minWidth: 200,
+  background: '#252526',
+  border: '1px solid #454545',
+})
+
+const Suggestion = styled('li')({
+  padding: '1px 6px',
+  cursor: 'pointer',
+  '&[aria-selected="true"]': { background: '#04395e' },
+})
+
 type Entry =
   | { kind: 'info'; text: string }
   | { kind: 'error'; text: string }
@@ -93,6 +121,10 @@ export default function SqlTerminal({ onClose }: { onClose: () => void }) {
   const [input, setInput] = useState('')
   const [history, setHistory] = useState<string[]>([])
   const [historyIndex, setHistoryIndex] = useState<number>()
+  const [caret, setCaret] = useState(0)
+  const [candidates, setCandidates] = useState<CompletionCandidates>({ columns: [], functions: [] })
+  const [selected, setSelected] = useState(0)
+  const [dismissed, setDismissed] = useState(false)
   const scrollbackRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
 
@@ -104,6 +136,9 @@ export default function SqlTerminal({ onClose }: { onClose: () => void }) {
       .then(() => {
         if (!active) return
         setReady(true)
+        getCompletionCandidates()
+          .then((loaded) => active && setCandidates(loaded))
+          .catch(() => {})
         print({ kind: 'info', text: t('sqlTerminal.ready', { view: VEHICLE_LOCATIONS_VIEW }) })
       })
       .catch((error: unknown) => {
@@ -118,11 +153,27 @@ export default function SqlTerminal({ onClose }: { onClose: () => void }) {
     scrollbackRef.current?.scrollTo({ top: scrollbackRef.current.scrollHeight })
   }, [entries])
 
+  const word = wordAt(input, caret)
+  const suggestions = dismissed ? [] : suggest(word.prefix, candidates)
+
+  function edit(text: string, newCaret = text.length) {
+    setInput(text)
+    setCaret(newCaret)
+    setSelected(0)
+    setDismissed(false)
+  }
+
+  function accept(suggestion: string) {
+    const newCaret = word.start + suggestion.length
+    edit(input.slice(0, word.start) + suggestion + input.slice(caret), newCaret)
+    requestAnimationFrame(() => inputRef.current?.setSelectionRange(newCaret, newCaret))
+  }
+
   async function run(sql: string) {
     print({ kind: 'query', text: sql })
     setHistory((previous) => [...previous, sql])
     setHistoryIndex(undefined)
-    setInput('')
+    edit('')
     setRunning(true)
     const start = performance.now()
     try {
@@ -138,11 +189,17 @@ export default function SqlTerminal({ onClose }: { onClose: () => void }) {
 
   function recall(index: number | undefined) {
     setHistoryIndex(index)
-    setInput(index === undefined ? '' : history[index])
+    edit(index === undefined ? '' : history[index])
   }
 
   function onKeyDown(event: KeyboardEvent) {
-    if (event.key === 'Enter' && !event.shiftKey) {
+    if (suggestions.length && ['Tab', 'ArrowDown', 'ArrowUp', 'Escape'].includes(event.key)) {
+      event.preventDefault()
+      if (event.key === 'Tab') accept(suggestions[selected])
+      if (event.key === 'Escape') setDismissed(true)
+      const step = { ArrowDown: 1, ArrowUp: -1 }[event.key] ?? 0
+      setSelected((selected + step + suggestions.length) % suggestions.length)
+    } else if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault()
       if (input.trim() && ready && !running) void run(input.trim())
     } else if (event.key === 'ArrowUp' && !input.includes('\n') && history.length) {
@@ -205,11 +262,30 @@ export default function SqlTerminal({ onClose }: { onClose: () => void }) {
             value={input}
             disabled={!ready || running}
             placeholder={t('sqlTerminal.placeholder')}
-            onChange={(event) => setInput(event.target.value)}
+            onChange={(event) =>
+              edit(event.target.value, (event.target as HTMLTextAreaElement).selectionStart)
+            }
+            onSelect={(event) => setCaret((event.target as HTMLTextAreaElement).selectionStart)}
             onKeyDown={onKeyDown}
             sx={{ color: 'inherit', font: 'inherit', padding: 0 }}
           />
         </Box>
+        {suggestions.length > 0 && (
+          <Suggestions role="listbox">
+            {suggestions.map((suggestion, i) => (
+              <Suggestion
+                key={suggestion}
+                role="option"
+                aria-selected={i === selected}
+                onMouseDown={(event) => {
+                  event.preventDefault()
+                  accept(suggestion)
+                }}>
+                {suggestion}
+              </Suggestion>
+            ))}
+          </Suggestions>
+        )}
       </Scrollback>
     </Panel>
   )

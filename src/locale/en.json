@@ -585,7 +585,7 @@
     "tab": "Terminal",
     "loading": "Loading DuckDB…",
     "ready": "Ready. Query the {{view}} view, for example: SELECT COUNT(*) FROM {{view}};",
-    "placeholder": "SQL query, Enter to run",
+    "placeholder": "SQL query, Enter to run, Tab to complete",
     "stop": "Stop query",
     "close": "Close",
     "truncated": "Showing {{shown}} of {{total}} rows",

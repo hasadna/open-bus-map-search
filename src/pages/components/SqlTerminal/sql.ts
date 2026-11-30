@@ -28,3 +28,78 @@ export function formatCell(value: unknown, typeName: string): string {
   }
   return String(value)
 }
+
+const KEYWORDS = [
+  'ALL',
+  'AND',
+  'AS',
+  'ASC',
+  'BETWEEN',
+  'BY',
+  'CASE',
+  'CAST',
+  'DESC',
+  'DESCRIBE',
+  'DISTINCT',
+  'ELSE',
+  'END',
+  'FROM',
+  'GROUP',
+  'HAVING',
+  'ILIKE',
+  'IN',
+  'INNER',
+  'INTERVAL',
+  'IS',
+  'JOIN',
+  'LEFT',
+  'LIKE',
+  'LIMIT',
+  'NOT',
+  'NULL',
+  'OFFSET',
+  'ON',
+  'OR',
+  'ORDER',
+  'OVER',
+  'PARTITION',
+  'QUALIFY',
+  'SELECT',
+  'SHOW',
+  'SUMMARIZE',
+  'TABLES',
+  'THEN',
+  'UNION',
+  'WHEN',
+  'WHERE',
+  'WITH',
+]
+const MAX_SUGGESTIONS = 10
+
+export interface CompletionCandidates {
+  columns: string[]
+  functions: string[]
+}
+
+export function wordAt(text: string, caret: number) {
+  const prefix = /[A-Za-z_][A-Za-z0-9_]*$/.exec(text.slice(0, caret))?.[0] ?? ''
+  return { start: caret - prefix.length, prefix }
+}
+
+export function suggest(prefix: string, { columns, functions }: CompletionCandidates) {
+  if (!prefix) return []
+  const lower = prefix.toLowerCase()
+  const seen = new Set<string>()
+  const matches: string[] = []
+  for (const group of [[...columns, VEHICLE_LOCATIONS_VIEW], KEYWORDS, functions]) {
+    for (const word of group.toSorted()) {
+      const key = word.toLowerCase()
+      if (key.startsWith(lower) && !seen.has(key)) {
+        seen.add(key)
+        matches.push(word)
+      }
+    }
+  }
+  if (matches.length === 1 && matches[0].toLowerCase() === lower) return []
+  return matches.slice(0, MAX_SUGGESTIONS)
+}
