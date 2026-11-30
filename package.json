@@ -63,6 +63,7 @@
     "lint:fix": "eslint --fix && stylelint '**/*.{css,scss}' --fix && prettier . -w -u",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "nx exec -- storybook build",
+    "postinstall": "node scripts/fetch-duckdb-extensions.js",
     "_build": "tsc && vite build",
     "test:storybook": "eyes-storybook",
     "test:offline": "bash scripts/test-offline.sh"
