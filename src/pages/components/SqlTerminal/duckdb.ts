@@ -15,7 +15,10 @@ async function connect() {
   const db = new AsyncDuckDB(new VoidLogger(), new Worker(workerUrl))
   await db.instantiate(wasmUrl)
   const conn = await db.connect()
-  const extensionRepository = new URL('/duckdb-extensions', window.location.origin).href
+  const extensionRepository = new URL(
+    `${import.meta.env.BASE_URL}duckdb-extensions`,
+    window.location.href,
+  ).href
   for (const statement of setupStatements(extensionRepository)) {
     await conn.query(statement)
   }
