@@ -40,6 +40,11 @@ describe('wordAt', () => {
     expect(wordAt('SELECT ', 7)).toEqual({ start: 7, prefix: '' })
     expect(wordAt('count(veh', 9)).toEqual({ start: 6, prefix: 'veh' })
   })
+
+  it('stays fast on a long word that ends before the caret', { timeout: 1000 }, () => {
+    const text = `SELECT '${'a'.repeat(100_000)}' `
+    expect(wordAt(text, text.length)).toEqual({ start: text.length, prefix: '' })
+  })
 })
 
 describe('suggest', () => {

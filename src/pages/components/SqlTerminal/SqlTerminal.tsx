@@ -110,7 +110,7 @@ type Entry =
   | { kind: 'query'; text: string }
   | { kind: 'result'; result: QueryResult; elapsedMs: number }
 
-export default function SqlTerminal({ onClose }: { onClose: () => void }) {
+export default function SqlTerminal({ onClose }: Readonly<{ onClose: () => void }>) {
   const { t } = useTranslation()
   const [height, setHeight] = useState(DEFAULT_HEIGHT)
   const [entries, setEntries] = useState<Entry[]>([
@@ -136,14 +136,14 @@ export default function SqlTerminal({ onClose }: { onClose: () => void }) {
       .then(() => {
         if (!active) return
         setReady(true)
-        getCompletionCandidates()
-          .then((loaded) => active && setCandidates(loaded))
-          .catch(() => {})
         print({ kind: 'info', text: t('sqlTerminal.ready', { view: VEHICLE_LOCATIONS_VIEW }) })
       })
       .catch((error: unknown) => {
         if (active) print({ kind: 'error', text: String(error) })
       })
+    getCompletionCandidates()
+      .then((loaded) => active && setCandidates(loaded))
+      .catch(() => {})
     return () => {
       active = false
     }
@@ -155,6 +155,7 @@ export default function SqlTerminal({ onClose }: { onClose: () => void }) {
 
   const word = wordAt(input, caret)
   const suggestions = dismissed ? [] : suggest(word.prefix, candidates)
+  const highlighted = selected < suggestions.length ? selected : 0
 
   function edit(text: string, newCaret = text.length) {
     setInput(text)
@@ -192,13 +193,21 @@ export default function SqlTerminal({ onClose }: { onClose: () => void }) {
     edit(index === undefined ? '' : history[index])
   }
 
+  function onSuggestionKey(key: string) {
+    if (key === 'Tab') {
+      accept(suggestions[highlighted])
+    } else if (key === 'Escape') {
+      setDismissed(true)
+    } else {
+      const step = key === 'ArrowDown' ? 1 : -1
+      setSelected((highlighted + step + suggestions.length) % suggestions.length)
+    }
+  }
+
   function onKeyDown(event: KeyboardEvent) {
     if (suggestions.length && ['Tab', 'ArrowDown', 'ArrowUp', 'Escape'].includes(event.key)) {
       event.preventDefault()
-      if (event.key === 'Tab') accept(suggestions[selected])
-      if (event.key === 'Escape') setDismissed(true)
-      const step = { ArrowDown: 1, ArrowUp: -1 }[event.key] ?? 0
-      setSelected((selected + step + suggestions.length) % suggestions.length)
+      onSuggestionKey(event.key)
     } else if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault()
       if (input.trim() && ready && !running) void run(input.trim())
@@ -276,7 +285,7 @@ export default function SqlTerminal({ onClose }: { onClose: () => void }) {
               <Suggestion
                 key={suggestion}
                 role="option"
-                aria-selected={i === selected}
+                aria-selected={i === highlighted}
                 onMouseDown={(event) => {
                   event.preventDefault()
                   accept(suggestion)
@@ -291,7 +300,7 @@ export default function SqlTerminal({ onClose }: { onClose: () => void }) {
   )
 }
 
-function TerminalEntry({ entry }: { entry: Entry }) {
+function TerminalEntry({ entry }: Readonly<{ entry: Entry }>) {
   const { t } = useTranslation()
   switch (entry.kind) {
     case 'info':
@@ -313,8 +322,8 @@ function TerminalEntry({ entry }: { entry: Entry }) {
             <ResultTable size="small">
               <TableHead>
                 <TableRow>
-                  {columns.map((column) => (
-                    <TableCell key={column}>{column}</TableCell>
+                  {columns.map((column, i) => (
+                    <TableCell key={i}>{column}</TableCell>
                   ))}
                 </TableRow>
               </TableHead>

@@ -82,8 +82,9 @@ export interface CompletionCandidates {
 }
 
 export function wordAt(text: string, caret: number) {
-  const prefix = /[A-Za-z_][A-Za-z0-9_]*$/.exec(text.slice(0, caret))?.[0] ?? ''
-  return { start: caret - prefix.length, prefix }
+  let start = caret
+  while (start > 0 && /\w/.test(text[start - 1])) start--
+  return { start, prefix: text.slice(start, caret) }
 }
 
 export function suggest(prefix: string, { columns, functions }: CompletionCandidates) {
@@ -92,7 +93,7 @@ export function suggest(prefix: string, { columns, functions }: CompletionCandid
   const seen = new Set<string>()
   const matches: string[] = []
   for (const group of [[...columns, VEHICLE_LOCATIONS_VIEW], KEYWORDS, functions]) {
-    for (const word of group.toSorted()) {
+    for (const word of group.toSorted((a, b) => a.localeCompare(b))) {
       const key = word.toLowerCase()
       if (key.startsWith(lower) && !seen.has(key)) {
         seen.add(key)
