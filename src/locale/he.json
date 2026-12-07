@@ -579,5 +579,18 @@
     "codec_default": "ברירת מחדל (LZ4)",
     "not_served": "דיסק שלא משרת אף שאילתה",
     "not_served_help": "חלקים לא פעילים הוחלפו במיזוג או במוטציה ונמחקים אחרי השהיה; חלקים מנותקים (detached) הוצאו הצידה ונשארים עד שמישהו מוחק אותם; מסדי נתונים אחרים אינם זה שה-API קורא ממנו."
+  },
+  "sqlTerminal": {
+    "title": "טרמינל SQL",
+    "tab": "טרמינל",
+    "loading": "טוען את DuckDB…",
+    "ready": "מוכן. אפשר לשאול את הטבלה {{view}}, למשל: SELECT COUNT(*) FROM {{view}};",
+    "placeholder": "שאילתת SQL, ‏Enter להרצה, ‏Tab להשלמה",
+    "stop": "עצירת השאילתה",
+    "close": "סגירה",
+    "truncated": "מוצגות {{shown}} מתוך {{total}} שורות",
+    "rows_one": "שורה אחת",
+    "rows_other": "{{count}} שורות",
+    "elapsed": "({{ms}} מילישניות)"
   }
 }

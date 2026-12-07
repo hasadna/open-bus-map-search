@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@duckdb/duckdb-wasm": "1.33.1-dev57.0",
     "@emotion/cache": "^11.14.0",
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.14.1",
@@ -62,6 +63,7 @@
     "lint:fix": "eslint --fix && stylelint '**/*.{css,scss}' --fix && prettier . -w -u",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "nx exec -- storybook build",
+    "postinstall": "node scripts/fetch-duckdb-extensions.js",
     "_build": "tsc && vite build",
     "test:storybook": "eyes-storybook",
     "test:offline": "bash scripts/test-offline.sh"
