@@ -1,5 +1,7 @@
 import {
   BiotechTwoTone,
+  BoltTwoTone,
+  DashboardTwoTone,
   DirectionsBusTwoTone,
   EmojiTransportationTwoTone,
   GitHub,
@@ -7,7 +9,6 @@ import {
   HomeTwoTone,
   InfoTwoTone,
   MapTwoTone,
-  MonitorTwoTone,
   NoTransferTwoTone,
   PaidTwoTone,
   PestControlTwoTone,
@@ -19,7 +20,6 @@ import {
 } from '@mui/icons-material'
 import { lazy } from 'react'
 import { createBrowserRouter, createRoutesFromElements, Navigate, Route } from 'react-router'
-import { getRouteById } from 'src/api/gtfsService'
 // Eager-imported [DashboardPage, GapsPatternsPage, DataResearch] to merge their recharts/CJS modules into the main chunk and
 // avoid a rolldown OXC-minifier codegen bug that produces `var X=X()` self-calls
 // in the lazy chunks (vite:preloadError -> reload loop). See rolldown-vite #595.
@@ -39,10 +39,10 @@ const SingleLineMapPage = lazy(() => import('../pages/singleLineMap'))
 const VehiclePage = lazy(() => import('../pages/vehicle'))
 const About = lazy(() => import('../pages/about'))
 const Operator = lazy(() => import('../pages/operator'))
-const Profile = lazy(() => import('../pages/lineProfile/LineProfile'))
 const BugReportForm = lazy(() => import('../pages/bugReport/BugReportForm'))
 const PublicAppeal = lazy(() => import('../pages/publicAppeal'))
 const TrainPage = lazy(() => import('../pages/train'))
+const StrideLiteStatusPage = lazy(() => import('../pages/strideLiteStatus/StrideLiteStatusPage'))
 
 export const PAGES = [
   {
@@ -50,6 +50,12 @@ export const PAGES = [
     path: '/',
     icon: <HomeTwoTone />,
     element: <HomePage />,
+  },
+  {
+    label: 'dashboard_page_title',
+    path: '/dashboard',
+    icon: <DashboardTwoTone />,
+    element: <DashboardPage />,
   },
   {
     label: 'station_stops_page_title',
@@ -146,19 +152,21 @@ export const HEADER_LINKS = [
   },
 ] as const
 
+export const STRIDE_LITE_STATUS_PAGE = {
+  label: 'strideLite.title',
+  path: '/stride-lite-status',
+  icon: <BoltTwoTone />,
+  element: <StrideLiteStatusPage />,
+} as const
+
 const HIDDEN_PAGES = [
-  {
-    label: 'dashboard_page_title',
-    path: '/dashboard',
-    icon: <MonitorTwoTone />,
-    element: <DashboardPage />,
-  },
   {
     label: 'data-research',
     path: '/data-research',
     icon: <BiotechTwoTone />,
     element: <DataResearch />,
   },
+  STRIDE_LITE_STATUS_PAGE,
 ] as const
 
 const routesList = [...PAGES, ...HIDDEN_PAGES, ...HEADER_LINKS].filter((r) => r.element)
@@ -176,22 +184,6 @@ export const getRoutesList = () => {
           ErrorBoundary={ErrorPage}
         />
       ))}
-      <Route
-        path="profile/:gtfsRideGtfsRouteId"
-        element={<Profile />}
-        ErrorBoundary={ErrorPage}
-        loader={async ({ params }) => {
-          try {
-            const route = await getRouteById(params?.gtfsRideGtfsRouteId)
-            return { route }
-          } catch (error) {
-            return {
-              route: null,
-              message: (error as Error).message,
-            }
-          }
-        }}
-      />
       {/* Backward-compat: old links carried a language prefix (/he, /en, /ru, /ar).
           Strip it, apply the language, and redirect to the clean path.
           Remove this route (and LegacyLangRedirect) once such links have aged out. */}

@@ -19,7 +19,9 @@ async function setupRecording(page: Page, harFile: string) {
   await page.route(/api\.github\.com/, (route) => route.abort())
   await page.route(/open-bus-backend\.k8s\.hasadna\.org\.il/, (route) => route.abort())
   await page.route(/.*openstreetmap*/, (route) => route.abort())
-  // NOTE: stride-api is NOT aborted here, so real responses are recorded into the HAR
+  // NOTE: stride-api is NOT aborted here, so real responses are recorded into the HAR.
+  // From production, not the default stride-lite: tests/utils.ts answers both from them.
+  await page.addInitScript(() => localStorage.setItem('strideLiteEnabled', 'false'))
   await page.routeFromHAR(harFile, {
     url: /stride-api/,
     update: true,
@@ -241,28 +243,6 @@ test.describe('Record HAR files', () => {
     // gtfs_ride_stops -> gtfs_stops) so its tail isn't aborted at teardown and
     // recorded as a status:-1 empty entry. Then capture all bodies.
     await page.waitForLoadState('networkidle')
-    await settleResponseBodies()
-  })
-
-  // ---- lineprofile.har ----------------------------------------------------
-  // Records the queries fired by navigating directly to /profile/{id}:
-  //   * gtfs_routes/get?id=... (loader)
-  //   * gtfs_routes/list?route_short_name=... (useSingleLineData routes for line)
-  //   * siri_rides/list?... (start-time options)
-  // Route id 4339841 is the operator 97 / line 16 route for 2024-02-12 used by the
-  // single-line tests; it is stable for the frozen test date.
-  test('record lineprofile.har', async ({ page }) => {
-    await setupRecording(page, 'tests/HAR/lineprofile.har')
-    const settleResponseBodies = trackResponseBodies(page)
-    await goToPage(page, '/')
-    await goToPage(page, '/profile/4339841')
-    // Wait for the SIRI rides response so start-time options are populated in the HAR.
-    await page
-      .waitForResponse((r) => r.url().includes('/siri_rides/list'), { timeout: 30000 })
-      .catch(() => undefined)
-    await page.waitForLoadState('networkidle')
-
-    // Ensure every stride-api response body is fully captured in the HAR.
     await settleResponseBodies()
   })
 

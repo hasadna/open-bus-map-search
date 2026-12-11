@@ -3,8 +3,9 @@ import { uniqBy } from 'es-toolkit/compat'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { SIRI_API } from 'src/api/apiConfig'
 import { getRoutesAsync, getRoutesByLineRef, getStopsForRouteAsync } from 'src/api/gtfsService'
-import { israelDayBounds, toIsraelTimezone, utcNoonForDateStr } from 'src/dayjs'
+import { israelDayBounds, toIsraelTimezone } from 'src/dayjs'
 import { BusRoute } from 'src/model/busRoute'
+import { type CivilDate } from 'src/model/time/civilDate'
 import {
   locationFixKey,
   type PositionGroup,
@@ -21,7 +22,7 @@ import {
 interface UseSingleLineDataOptions {
   operatorId?: string
   lineNumber?: string
-  date: string
+  date: CivilDate
   routeKey?: string | null
   rideTime?: string | null
   onRouteKeyChange?: (routeKey: string | null) => void
@@ -43,6 +44,7 @@ export const useSingleLineData = ({
   const [vehicleRefById, setVehicleRefById] = useState<Map<number, string>>(new Map())
   const [positionGroups, setPositionGroups] = useState<PositionGroup[]>([])
   const [locationsAreLoading, setLocationsAreLoading] = useState(false)
+  const [optionsAreLoading, setOptionsAreLoading] = useState(false)
   const [error, setError] = useState<string>()
   const startTime = useMemo(() => normalizeStartTimeToken(rideTime ?? undefined), [rideTime])
 
@@ -114,9 +116,11 @@ export const useSingleLineData = ({
     setRideIdsByToken(new Map())
     setVehicleRefById(new Map())
     if (!selectedRoute?.lineRef) {
+      setOptionsAreLoading(false)
       return
     }
     const controller = new AbortController()
+    setOptionsAreLoading(true)
     SIRI_API.siriRidesListGet(
       {
         siriRouteLineRefs: selectedRoute?.lineRef?.toString(),
@@ -174,6 +178,9 @@ export const useSingleLineData = ({
       .catch((err) => {
         if (err?.name !== 'AbortError') console.error(err)
       })
+      .finally(() => {
+        if (!controller.signal.aborted) setOptionsAreLoading(false)
+      })
     return () => controller.abort()
   }, [selectedRoute?.lineRef, operatorId, dayStart, dayEnd])
 
@@ -189,6 +196,11 @@ export const useSingleLineData = ({
       rideIds.map((rideId, idx) =>
         SIRI_API.siriVehicleLocationsListGet({
           siriRidesIds: rideId.toString(),
+          // siri_vehicle_location is sorted by time on the backend, so without a window a
+          // single ride is looked for across the whole history. A day either side keeps
+          // rides that cross midnight and late readings.
+          recordedAtTimeFrom: dayStart.subtract(1, 'day').toDate(),
+          recordedAtTimeTo: dayEnd.add(1, 'day').toDate(),
           orderBy: 'recorded_at_time asc',
           limit: 10000,
           getCount: false,
@@ -208,7 +220,7 @@ export const useSingleLineData = ({
       .then(setPositionGroups)
       .catch(console.error)
       .finally(() => setLocationsAreLoading(false))
-  }, [selectedRideIdsKey, vehicleRefById])
+  }, [selectedRideIdsKey, vehicleRefById, dayStart, dayEnd])
 
   // Fetch planned stops for the black polyline
   const stopsQuery = useQuery({
@@ -221,9 +233,9 @@ export const useSingleLineData = ({
       if (selectedRoute?.routeIds && selectedRoute.routeIds.length > 0) {
         routeIds = selectedRoute.routeIds
       } else if (scheduledLine && operatorId) {
-        routeIds = (
-          await getRoutesByLineRef(operatorId, scheduledLine, utcNoonForDateStr(date))
-        ).map((route) => route.id)
+        routeIds = (await getRoutesByLineRef(operatorId, scheduledLine, date)).map(
+          (route) => route.id,
+        )
       }
       if (!routeIds || routeIds.length === 0) return []
       return await getStopsForRouteAsync(routeIds, rideStartTime)
@@ -248,6 +260,7 @@ export const useSingleLineData = ({
     options,
     startTime,
     locationsAreLoading,
+    optionsAreLoading,
     routes,
     routeKey: routeKey ?? undefined,
     error,

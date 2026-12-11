@@ -5,12 +5,14 @@ import Backend from 'i18next-fs-backend'
 import { test as baseTest, customMatcher, Matcher } from 'playwright-advanced-har'
 import { RouteFromHAROptions } from 'playwright-advanced-har/lib/utils/types'
 import { expect } from 'playwright-assertions'
-import dayjs from 'src/dayjs'
+import { toIsraelTimezone } from 'src/dayjs'
 import { PAGES } from 'src/routes'
 
 export { expect } from 'playwright-assertions'
 
 export const test = baseTest
+
+const agencyRequests = new WeakMap<Page, string[]>()
 
 export function getPastDate() {
   return new Date('2024-02-12T15:00:00+00:00')
@@ -19,6 +21,10 @@ export function getPastDate() {
 export function getPastTrainDate() {
   return new Date('2026-02-12T15:00:00+00:00')
 }
+
+// Production Stride, and stride-lite behind CloudFront. They serve the same API, so the
+// fixtures answer both and the matcher ignores which host was asked.
+export const STRIDE_API_URL = /stride-api|cloudfront\.net/
 
 const urlMatcher: Matcher = customMatcher({
   urlComparator(a, b) {
@@ -49,7 +55,7 @@ const urlMatcher: Matcher = customMatcher({
       )
       urlObj.search = new URLSearchParams(sortedParams).toString()
       urlObj.pathname = urlObj.pathname.replace(/\/$/, '')
-      return urlObj.toString()
+      return urlObj.pathname + urlObj.search
     }
 
     return normalize(a) === normalize(b)
@@ -148,6 +154,11 @@ export const unlockFullPageScroll = async (page: Page) => {
 }
 
 export const setupTest = async (page: Page, lng: string = 'he') => {
+  const requests: string[] = []
+  agencyRequests.set(page, requests)
+  page.on('request', (request) => {
+    if (request.url().includes('gtfs_agencies/list')) requests.push(request.url())
+  })
   await page.route(/google-analytics\.com|googletagmanager\.com/, (route) => route.abort())
   await page.route(/api\.github\.com/, (route) => route.abort())
   await page.route(/open-bus-backend\.k8s\.hasadna\.org\.il/, (route) => route.abort())
@@ -155,7 +166,7 @@ export const setupTest = async (page: Page, lng: string = 'he') => {
   // Abort stride-api requests during initial navigation. Tests that need stride-api data
   // should call advancedRouteFromHAR AFTER setupTest - the HAR route handler takes precedence
   // over this abort route (Playwright evaluates routes in reverse registration order).
-  await page.route(/stride-api/, (route) => route.abort())
+  await page.route(STRIDE_API_URL, (route) => route.abort())
   await page.clock.setSystemTime(getPastDate())
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await i18next.use(Backend).init({ lng, backend: { loadPath: 'src/locale/{{lng}}.json' } })
@@ -181,24 +192,19 @@ export const visitPage = async (page: Page, label: (typeof PAGES)[number]['label
   await page.waitForLoadState('networkidle')
 }
 
-export const verifyDateFromParameter = async (page: Page) => {
-  const requestPromise = page.waitForRequest((request) =>
-    request.url().includes('gtfs_agencies/list'),
-  )
+/** The operator list must describe the day being analyzed, not the day the browser is on. */
+export const verifyDateFromParameter = (page: Page) => {
+  const requests = agencyRequests.get(page) ?? []
+  expect(requests.length).toBeGreaterThan(0)
+  const params = new URL(requests.at(-1)!).searchParams
+  const selectedDate = toIsraelTimezone(getPastDate()).format('YYYY-MM-DD')
 
-  await page.reload()
-  await page.getByLabel('חברה מפעילה').click()
-  const request = await requestPromise
-
-  const dateFrom = dayjs(new URL(request.url()).searchParams.get('date_from'))
-  const daysAgo = dayjs(getPastDate()).diff(dateFrom, 'days')
-
-  expect(daysAgo).toBeGreaterThanOrEqual(0)
-  expect(daysAgo).toBeLessThanOrEqual(3)
+  expect(params.get('date_from')).toBe(selectedDate)
+  expect(params.get('date_to')).toBe(selectedDate)
 }
 
 export const harOptions: RouteFromHAROptions = {
   notFound: 'abort',
-  url: /stride-api/,
+  url: STRIDE_API_URL,
   matcher: urlMatcher,
 }

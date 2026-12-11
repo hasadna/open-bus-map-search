@@ -1,15 +1,16 @@
 import { CircularProgress, Grid, Typography } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
-import { useCallback, useContext, useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SIRI_API } from 'src/api/apiConfig'
 import { getAllRoutesList } from 'src/api/gtfsService'
-import dayjs, { israelDayBounds, toIsraelTimezone, utcNoonForDateStr } from 'src/dayjs'
+import { israelDayBounds } from 'src/dayjs'
+import { useGlobalSearch } from 'src/hooks/useGlobalSearch'
 import { usePageState } from 'src/hooks/usePageState'
 import { fromGtfsRoute } from 'src/model/busRoute'
-import { GlobalSearchContext } from 'src/model/globalState'
+import { type CivilDate, todayCivilDate } from 'src/model/time/civilDate'
 import VehicleSelector, { normalizeVehicleNumber } from 'src/pages/components/VehicleSelector'
-import { DateSelector } from '../components/DateSelector'
+import { CivilDateSelector } from '../components/CivilDateSelector'
 import { NotFound } from '../components/NotFound'
 import { PageContainer } from '../components/PageContainer'
 import { buildVehicleRideRows, VehicleRideRow } from './buildVehicleRideRows'
@@ -22,7 +23,7 @@ type VehicleUi = { scrollPosition: number }
 
 const VehiclePage = () => {
   const { t } = useTranslation()
-  const { search, setSearch } = useContext(GlobalSearchContext)
+  const { search, updateSearch } = useGlobalSearch()
   const { date } = search
 
   // The vehicle number is page-local — never in GlobalSearchContext. usePageState
@@ -45,11 +46,8 @@ const VehiclePage = () => {
 
   const { start: dayStart, end: dayEnd } = useMemo(() => israelDayBounds(date), [date])
 
-  const handleDateChange = (time: dayjs.Dayjs | null) => {
-    setSearch((current) => ({
-      ...current,
-      date: toIsraelTimezone(time ?? dayjs()).format('YYYY-MM-DD'),
-    }))
+  const handleDateChange = (next: CivilDate | null) => {
+    updateSearch({ date: next ?? todayCivilDate() })
   }
 
   const {
@@ -95,9 +93,7 @@ const VehiclePage = () => {
     enabled: operatorIds.length > 0,
     queryFn: async ({ signal }) => {
       const routeLists = await Promise.all(
-        operatorIds.map((operatorId) =>
-          getAllRoutesList(operatorId, utcNoonForDateStr(date), signal),
-        ),
+        operatorIds.map((operatorId) => getAllRoutesList(operatorId, date, signal)),
       )
       return routeLists
         .flat()
@@ -119,7 +115,7 @@ const VehiclePage = () => {
 
   const handleRowClick = (payload: VehicleRideRow['setSearchPayload']) => {
     if (!payload) return
-    setSearch((current) => ({ ...current, ...payload }))
+    updateSearch(payload)
   }
 
   return (
@@ -131,7 +127,7 @@ const VehiclePage = () => {
       <Grid container spacing={2} sx={{ width: '100%', maxWidth: 600, mx: 'auto' }}>
         {/* choose date */}
         <Grid size={{ sm: 6, xs: 12 }}>
-          <DateSelector time={dayStart} onChange={handleDateChange} />
+          <CivilDateSelector value={date} onChange={handleDateChange} />
         </Grid>
         {/* choose vehicle */}
         <Grid size={{ sm: 6, xs: 12 }}>
