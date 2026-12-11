@@ -13,7 +13,7 @@ import { Point } from 'src/pages/components/map-related/map-types'
  * genuine track. Real service runs no further east than **35.836** (upper Golan) while the
  * Amman cluster starts at **35.984**, so any cutoff in between separates them; 35.9 splits it.
  */
-export const ISRAEL_BOUNDS = { minLat: 29.0, maxLat: 33.5, minLon: 34.0, maxLon: 35.9 }
+export const SERVICE_AREA_BOUNDS = { minLat: 29.0, maxLat: 33.5, minLon: 34.0, maxLon: 35.9 }
 
 /**
  * Ground speed (km/h) past which a pair of fixes describes a reporting artifact rather than
@@ -32,10 +32,10 @@ export function isNoFixLocation([lat, lon]: [number, number]) {
 
 export function isPlausibleLocation([lat, lon]: [number, number]) {
   return (
-    lat >= ISRAEL_BOUNDS.minLat &&
-    lat <= ISRAEL_BOUNDS.maxLat &&
-    lon >= ISRAEL_BOUNDS.minLon &&
-    lon <= ISRAEL_BOUNDS.maxLon
+    lat >= SERVICE_AREA_BOUNDS.minLat &&
+    lat <= SERVICE_AREA_BOUNDS.maxLat &&
+    lon >= SERVICE_AREA_BOUNDS.minLon &&
+    lon <= SERVICE_AREA_BOUNDS.maxLon
   )
 }
 
@@ -63,25 +63,14 @@ export function impliedSpeedKmh(from: Point, to: Point): number | undefined {
  */
 export type Movement = 'plausible' | 'impossible' | 'unverifiable'
 
-export function classifyMovement(from: Point, to: Point): Movement {
-  const speed = impliedSpeedKmh(from, to)
-  if (speed === undefined) return 'unverifiable'
-  return speed > MAX_PLAUSIBLE_KMH ? 'impossible' : 'plausible'
-}
-
 /**
- * A ride's fixes split by whether each is a position the vehicle could hold.
- *
- * Deliberately separate from {@link classifyMovement}: a fix *outside the country* is no
+ * Deliberately separate from {@link isPlausibleLocation}: a fix *outside the country* is no
  * position at all and leaves the route entirely, while a pair implying an impossible speed holds
  * two positions that may both be real — Israel Railways re-stamps a stale fix with a fresh
  * clock, so the jump is the report's fault, not the train's. Dropping those would erase the train.
  */
-export function partitionByPlausibility(positions: Point[]) {
-  const plausible: Point[] = []
-  const implausible: Point[] = []
-  for (const position of positions) {
-    ;(isPlausibleLocation(position.loc) ? plausible : implausible).push(position)
-  }
-  return { plausible, implausible }
+export function classifyMovement(from: Point, to: Point): Movement {
+  const speed = impliedSpeedKmh(from, to)
+  if (speed === undefined) return 'unverifiable'
+  return speed > MAX_PLAUSIBLE_KMH ? 'impossible' : 'plausible'
 }

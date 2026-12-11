@@ -4,7 +4,6 @@ import {
   impliedSpeedKmh,
   isNoFixLocation,
   isPlausibleLocation,
-  partitionByPlausibility,
 } from './gpsIntegrity'
 
 // Offset off the epoch: `toPoint` defaults a missing recordedAtTime to 0, so 0 means
@@ -89,17 +88,5 @@ describe('classifyMovement', () => {
   it('reports an unclocked pair as unverifiable rather than folding it in with plausible', () => {
     expect(classifyMovement({ loc: GOLAN_A, color: 0 }, at(GOLAN_B, 60))).toBe('unverifiable')
     expect(classifyMovement(at(GOLAN_A, 60), at(GOLAN_B, 0))).toBe('unverifiable')
-  })
-})
-
-describe('partitionByPlausibility', () => {
-  it('splits fixes by whether the vehicle could hold the position, keeping order', () => {
-    const { plausible, implausible } = partitionByPlausibility([
-      at(GOLAN_A, 0),
-      at(BEIRUT, 300),
-      at(GOLAN_B, 600),
-    ])
-    expect(plausible.map((p) => p.loc)).toEqual([GOLAN_A, GOLAN_B])
-    expect(implausible.map((p) => p.loc)).toEqual([BEIRUT])
   })
 })
