@@ -3,10 +3,8 @@ export const MAX_DISPLAYED_ROWS = 1000
 export const VEHICLE_LOCATIONS_VIEW = 'siri_vehicle_locations'
 const VEHICLE_LOCATIONS_FILES = 's3://databus-duckdb/transit_*.parquet'
 
-export function setupStatements(extensionRepository: string) {
+export function setupStatements() {
   return [
-    `SET custom_extension_repository = '${extensionRepository}'`,
-    'LOAD httpfs',
     "SET s3_region = 'us-east-1'",
     "SET s3_url_style = 'vhost'",
     `CREATE VIEW ${VEHICLE_LOCATIONS_VIEW} AS SELECT * FROM read_parquet('${VEHICLE_LOCATIONS_FILES}')`,
