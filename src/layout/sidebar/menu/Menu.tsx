@@ -25,7 +25,7 @@ type MainMenuProps = {
   compact?: boolean
 }
 
-const UNGROUPED_PATHS = ['/', '/dashboard'] as const
+const UNGROUPED_PATHS = ['/', '/hackathon', '/dashboard'] as const
 
 const MENU_GROUPS = [
   {
