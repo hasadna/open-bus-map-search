@@ -35,6 +35,16 @@ jobs:
           # on demand when an operation actually needs full history.
           fetch-depth: 1
 
+      # The action switches to the PR head before starting Claude, and a PR branch
+      # older than this file lacks it, so Claude would exit at startup. Taking it
+      # from the default branch also keeps a PR from rewriting its own guardrails.
+      - name: Stash diagnosis protocol from default branch
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          git fetch --depth=1 origin "$DEFAULT_BRANCH"
+          git show FETCH_HEAD:.github/claude-diagnosis-protocol.md > "$RUNNER_TEMP/claude-diagnosis-protocol.md"
+
       # `model:<alias>` in the triggering text overrides the default, e.g.
       # `@claude please fix it model:sonnet`. The text is untrusted input, so it
       # reaches the shell only through env and only allow-listed aliases pass.
@@ -86,7 +96,7 @@ jobs:
           claude_args: >-
             --model ${{ steps.model.outputs.model }}
             --effort max
-            --append-system-prompt-file .github/claude-diagnosis-protocol.md
+            --append-system-prompt-file ${{ runner.temp }}/claude-diagnosis-protocol.md
             --allowed-tools "Bash,Edit,Write,Read,Glob,Grep,WebFetch,WebSearch,TodoWrite"
             --disallowed-tools "Bash(docker push:*),Bash(docker image push:*),Bash(docker buildx:*),Bash(podman push:*)"
 
