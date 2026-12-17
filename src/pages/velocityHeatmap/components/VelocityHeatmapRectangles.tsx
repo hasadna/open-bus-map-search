@@ -1,13 +1,13 @@
 import type { SiriVelocityAggregationPydanticModel } from '@hasadna/open-bus-api-client'
 import { useContext, useEffect } from 'react'
-import { useTranslation } from 'react-i18next'
 import { Popup, Rectangle } from 'react-leaflet'
 import dayjs, { ISRAEL_TIMEZONE } from 'src/dayjs'
+import { useStrideLiteSelected } from 'src/hooks/useStrideLiteOptIn'
 import { GlobalSearchContext } from 'src/model/globalState'
 import { useVelocityAggregationData } from '../useVelocityAggregationData'
+import { cellBounds, ISRAEL_BOUNDS, tilesCovering } from '../velocityTiles'
 import { VelocityHeatmapPopup } from './VelocityHeatmapPopup'
-import { useZoomLevel } from './ZoomComponent'
-import './VelocityHeatmapRectangles.scss'
+import { useMapView } from './ZoomComponent'
 
 type VisMode = 'avg' | 'std' | 'cv'
 
@@ -35,33 +35,24 @@ function getRedOpacityColor(value: number, minV = 0, maxV = 1): string {
 interface VelocityHeatmapRectanglesProps {
   visMode: VisMode
   setMinMax?: (min: number, max: number) => void
-}
-
-const DEFAULT_BOUNDS = {
-  minLat: 29.5,
-  maxLat: 33.33,
-  minLon: 34.25,
-  maxLon: 35.7,
+  setStatus?: (loading: boolean, hasError: boolean) => void
 }
 
 export const VelocityHeatmapRectangles = ({
   visMode,
   setMinMax,
+  setStatus,
 }: VelocityHeatmapRectanglesProps) => {
-  const { t } = useTranslation()
   const { search } = useContext(GlobalSearchContext)
-  const zoom = useZoomLevel()
+  const { zoom, bounds: view } = useMapView()
+  const precision = zoom - 6
+  // A tile costs production a scan of the whole day, as much as the whole country does.
+  const tiles = useStrideLiteSelected() ? tilesCovering(view, precision) : [ISRAEL_BOUNDS]
   const { data, loading, error, currZoom } = useVelocityAggregationData(
-    {
-      minLat: DEFAULT_BOUNDS.minLat,
-      maxLat: DEFAULT_BOUNDS.maxLat,
-      minLon: DEFAULT_BOUNDS.minLon,
-      maxLon: DEFAULT_BOUNDS.maxLon,
-    },
+    tiles,
     dayjs.tz(search.date, ISRAEL_TIMEZONE),
-    zoom - 6,
+    precision,
   )
-  const half = 0.5 / Math.pow(2, currZoom)
 
   // Compute min/max for normalization
   let minV = 0,
@@ -85,25 +76,23 @@ export const VelocityHeatmapRectangles = ({
     setMinMax?.(minV, maxV)
   }, [minV, maxV, setMinMax])
 
+  // Pass loading/error status to parent - a plain element rendered here would
+  // be a child of react-leaflet's MapContainer, which only knows how to
+  // position actual map layers, so it would never appear on screen.
+  useEffect(() => {
+    setStatus?.(loading, !!error)
+  }, [loading, error, setStatus])
+
   return (
     <>
-      {error || loading ? (
-        <div className="err">
-          {error ? t('loading_error') : null}
-          {loading ? t('loading') : null}
-        </div>
-      ) : null}
-      {data?.map((point, idx) => {
-        const bounds: [[number, number], [number, number]] = [
-          [point.roundedLat - half, point.roundedLon - half],
-          [point.roundedLat + half, point.roundedLon + half],
-        ]
+      {data.map((point) => {
+        const bounds = cellBounds(point, currZoom)
         const value = getValue(point, visMode)
         const color = getRedOpacityColor(value, minV, maxV)
         // fillOpacity is always 1, alpha is controlled by color's 4th channel
         return (
           <Rectangle
-            key={idx}
+            key={`${point.roundedLon},${point.roundedLat}`}
             bounds={bounds}
             pathOptions={{ weight: 1, fillColor: color, fillOpacity: 1, stroke: false }}>
             <Popup>
