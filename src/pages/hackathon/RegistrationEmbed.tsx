@@ -1,6 +1,6 @@
+import { styled } from '@mui/material/styles'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import styled from 'styled-components'
 import { REGISTRATION_CLOSE_ISO, REGISTRATION_FORM_URL } from './challenges'
 import { computeTimeLeft } from './Countdown'
 
@@ -48,13 +48,13 @@ const RegistrationEmbed = () => {
   )
 }
 
-const Wrapper = styled.div`
+const Wrapper = styled('div')`
   display: flex;
   flex-direction: column;
   gap: 12px;
 `
 
-const Iframe = styled.iframe`
+const Iframe = styled('iframe')`
   width: 100%;
   min-height: 800px;
   border: 0;
@@ -62,14 +62,14 @@ const Iframe = styled.iframe`
   background: rgba(0, 0, 0, 0.02);
 `
 
-const Fallback = styled.p`
+const Fallback = styled('p')`
   font-size: 13px;
   text-align: center;
   opacity: 0.7;
   margin: 0;
 `
 
-const Closed = styled.div`
+const Closed = styled('div')`
   padding: 32px 16px;
   text-align: center;
   background: rgba(0, 0, 0, 0.04);

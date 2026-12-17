@@ -1,5 +1,5 @@
+import { styled } from '@mui/material/styles'
 import { useTranslation } from 'react-i18next'
-import styled from 'styled-components'
 
 export interface Persona {
   id: string
@@ -30,7 +30,7 @@ const PersonaCard = ({ persona }: Props) => {
   )
 }
 
-const Card = styled.div`
+const Card = styled('div')`
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -47,17 +47,17 @@ const Card = styled.div`
   }
 `
 
-const Emoji = styled.span`
+const Emoji = styled('span')`
   font-size: 32px;
   line-height: 1;
 `
 
-const Name = styled.span`
+const Name = styled('span')`
   font-size: 16px;
   font-weight: 600;
 `
 
-const Invite = styled.span`
+const Invite = styled('span')`
   font-size: 14px;
   line-height: 1.5;
   opacity: 0.85;

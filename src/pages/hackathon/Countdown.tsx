@@ -1,6 +1,6 @@
+import { styled } from '@mui/material/styles'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import styled from 'styled-components'
 
 interface CountdownProps {
   targetIso: string
@@ -51,7 +51,7 @@ const Countdown = ({ targetIso, variant = 'large' }: CountdownProps) => {
   }
 
   return (
-    <Wrapper $variant={variant} data-testid="countdown-open">
+    <Wrapper $variant={variant} dir="ltr" data-testid="countdown-open">
       <Unit>
         <Value>{pad(timeLeft.days)}</Value>
         <Label>{t('hackathonPage.countdown.days')}</Label>
@@ -77,30 +77,29 @@ const Countdown = ({ targetIso, variant = 'large' }: CountdownProps) => {
 
 // ─── Styled components ─────────────────────────────────────────────────────
 
-const Wrapper = styled.div<{ $variant: 'large' | 'compact' }>`
+const Wrapper = styled('div')<{ $variant: 'large' | 'compact' }>`
   display: flex;
   align-items: center;
   justify-content: center;
   gap: ${({ $variant }) => ($variant === 'large' ? '12px' : '6px')};
   font-variant-numeric: tabular-nums;
-  direction: ltr;
   flex-wrap: wrap;
 `
 
-const Unit = styled.div`
+const Unit = styled('div')`
   display: flex;
   flex-direction: column;
   align-items: center;
   min-width: 56px;
 `
 
-const Value = styled.span`
+const Value = styled('span')`
   font-size: clamp(28px, 6vw, 48px);
   font-weight: 700;
   line-height: 1;
 `
 
-const Label = styled.span`
+const Label = styled('span')`
   font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -108,14 +107,14 @@ const Label = styled.span`
   margin-top: 4px;
 `
 
-const Sep = styled.span`
+const Sep = styled('span')`
   font-size: clamp(28px, 6vw, 48px);
   font-weight: 700;
   line-height: 1;
   opacity: 0.4;
 `
 
-const ClosedState = styled.div`
+const ClosedState = styled('div')`
   font-size: clamp(20px, 4vw, 28px);
   font-weight: 600;
   text-align: center;

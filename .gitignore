@@ -5,7 +5,6 @@
 
 # testing
 /coverage
-.nyc_output
 
 # production
 /dist
@@ -33,3 +32,6 @@ storybook-static
 .nx
 .envrc
 *.local.*
+
+# fetched by scripts/fetch-duckdb-extensions.js on install
+/public/duckdb-extensions

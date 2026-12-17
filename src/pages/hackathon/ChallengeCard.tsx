@@ -1,6 +1,6 @@
+import { styled } from '@mui/material/styles'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import styled from 'styled-components'
 import { Challenge, ChallengeTier } from './challenges'
 
 interface TierStyle {
@@ -125,7 +125,7 @@ const ChallengeCard = ({ challenge }: Props) => {
   )
 }
 
-const Card = styled.div<{ $border: string }>`
+const Card = styled('div')<{ $border: string }>`
   background: #fff;
   border-radius: 10px;
   border: 1px solid #e5e7eb;
@@ -149,7 +149,7 @@ const Card = styled.div<{ $border: string }>`
   }
 `
 
-const Toggle = styled.div`
+const Toggle = styled('div')`
   padding: 14px 16px 12px;
   cursor: pointer;
   display: flex;
@@ -164,14 +164,14 @@ const Toggle = styled.div`
   }
 `
 
-const PillRow = styled.div`
+const PillRow = styled('div')`
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
   align-items: center;
 `
 
-const PillBase = styled.span`
+const PillBase = styled('span')`
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -205,7 +205,7 @@ const TimePill = styled(PillBase)`
   }
 `
 
-const Chevron = styled.span<{ $open: boolean }>`
+const Chevron = styled('span')<{ $open: boolean }>`
   font-size: 18px;
   line-height: 1;
   color: #9ca3af;
@@ -214,7 +214,7 @@ const Chevron = styled.span<{ $open: boolean }>`
   display: inline-flex;
 `
 
-const CardTitle = styled.div`
+const CardTitle = styled('div')`
   font-size: 15.5px;
   font-weight: 650;
   color: #111827;
@@ -226,7 +226,7 @@ const CardTitle = styled.div`
   }
 `
 
-const OneLiner = styled.div`
+const OneLiner = styled('div')`
   font-size: 13px;
   color: #6b7280;
   line-height: 1.4;
@@ -237,13 +237,13 @@ const OneLiner = styled.div`
   }
 `
 
-const ExpandRegion = styled.div<{ $open: boolean }>`
+const ExpandRegion = styled('div')<{ $open: boolean }>`
   display: grid;
   grid-template-rows: ${({ $open }) => ($open ? '1fr' : '0fr')};
   transition: grid-template-rows 0.28s ease;
 `
 
-const ExpandContent = styled.div<{ $open: boolean }>`
+const ExpandContent = styled('div')<{ $open: boolean }>`
   overflow: hidden;
   min-height: 0;
   padding: 0 16px;
@@ -273,7 +273,7 @@ const ExpandContent = styled.div<{ $open: boolean }>`
   }
 `
 
-const ShipBox = styled.div`
+const ShipBox = styled('div')`
   background: #eff6ff;
   border-radius: 8px;
   padding: 10px 13px;
@@ -285,7 +285,7 @@ const ShipBox = styled.div`
   }
 `
 
-const ShipMeta = styled.div`
+const ShipMeta = styled('div')`
   font-size: 10.5px;
   font-weight: 700;
   color: #1d4ed8;
@@ -298,7 +298,7 @@ const ShipMeta = styled.div`
   }
 `
 
-const ShipText = styled.div`
+const ShipText = styled('div')`
   font-size: 13.5px;
   line-height: 1.55;
   color: #1e40af;
@@ -308,7 +308,7 @@ const ShipText = styled.div`
   }
 `
 
-const TwoCol = styled.div`
+const TwoCol = styled('div')`
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
@@ -319,9 +319,9 @@ const TwoCol = styled.div`
   }
 `
 
-const Col = styled.div``
+const Col = styled('div')``
 
-const FieldLabel = styled.div`
+const FieldLabel = styled('div')`
   font-size: 10.5px;
   font-weight: 700;
   color: #9ca3af;
@@ -330,7 +330,7 @@ const FieldLabel = styled.div`
   margin-bottom: 5px;
 `
 
-const FieldValue = styled.div`
+const FieldValue = styled('div')`
   font-size: 13.5px;
   line-height: 1.5;
   color: #374151;
@@ -340,13 +340,13 @@ const FieldValue = styled.div`
   }
 `
 
-const TagRow = styled.div`
+const TagRow = styled('div')`
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
 `
 
-const StackTag = styled.span`
+const StackTag = styled('span')`
   font-size: 11px;
   padding: 2px 7px;
   background: #f3f4f6;
@@ -360,7 +360,7 @@ const StackTag = styled.span`
   }
 `
 
-const Hr = styled.hr`
+const Hr = styled('hr')`
   border: none;
   border-top: 1px solid #f3f4f6;
   margin: 0 0 12px;
@@ -370,11 +370,11 @@ const Hr = styled.hr`
   }
 `
 
-const Section = styled.div`
+const Section = styled('div')`
   margin-bottom: 12px;
 `
 
-const SHead = styled.div`
+const SHead = styled('div')`
   font-size: 10.5px;
   font-weight: 700;
   text-transform: uppercase;
@@ -383,7 +383,7 @@ const SHead = styled.div`
   margin-bottom: 2px;
 `
 
-const ExtLink = styled.a`
+const ExtLink = styled('a')`
   color: #2563eb;
   text-decoration: none;
   font-size: 13.5px;
@@ -399,13 +399,13 @@ const ExtLink = styled.a`
   }
 `
 
-const DoneList = styled.ul`
+const DoneList = styled('ul')`
   list-style: none !important;
   padding: 0 !important;
   margin: 6px 0 0 !important;
 `
 
-const DoneItem = styled.li`
+const DoneItem = styled('li')`
   display: flex;
   gap: 8px;
   align-items: flex-start;
@@ -419,13 +419,13 @@ const DoneItem = styled.li`
   }
 `
 
-const Check = styled.span`
+const Check = styled('span')`
   color: #16a34a;
   font-weight: 700;
   flex-shrink: 0;
 `
 
-const NextBox = styled.div`
+const NextBox = styled('div')`
   background: #f9fafb;
   border-radius: 8px;
   padding: 10px 13px;
@@ -444,7 +444,7 @@ const NextBox = styled.div`
   }
 `
 
-const NextMeta = styled.div`
+const NextMeta = styled('div')`
   font-size: 10.5px;
   font-weight: 700;
   text-transform: uppercase;

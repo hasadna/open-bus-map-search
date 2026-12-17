@@ -1,6 +1,6 @@
+import { styled } from '@mui/material/styles'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import styled from 'styled-components'
 import DonateModal from 'src/pages/DonateModal/DonateModal'
 import Widget from 'src/shared/Widget'
 import ChallengeCard from './ChallengeCard'
@@ -145,7 +145,7 @@ const Hackathon = () => {
           <ScheduleList>
             {scheduleKeys.map((k) => (
               <li key={k}>
-                <Time>{tx(`hackathonPage.schedule.${k}.time`)}</Time>
+                <Time dir="ltr">{tx(`hackathonPage.schedule.${k}.time`)}</Time>
                 <span>{tx(`hackathonPage.schedule.${k}.label`)}</span>
               </li>
             ))}
@@ -245,7 +245,7 @@ const Hackathon = () => {
 
 // ─────────────────────────────────────────────────────────────────────────
 
-const Page = styled.div`
+const Page = styled('div')`
   position: relative;
   z-index: 1;
   display: flex;
@@ -256,7 +256,7 @@ const Page = styled.div`
   margin: 0 auto;
 `
 
-const Hero = styled.section`
+const Hero = styled('section')`
   text-align: center;
   padding: 32px 16px;
   display: flex;
@@ -265,26 +265,26 @@ const Hero = styled.section`
   gap: 12px;
 `
 
-const Title = styled.h1`
+const Title = styled('h1')`
   font-size: clamp(28px, 5vw, 44px);
   font-weight: 700;
   margin: 0;
 `
 
-const Subtitle = styled.p`
+const Subtitle = styled('p')`
   font-size: clamp(16px, 2.4vw, 20px);
   margin: 0;
   max-width: 640px;
 `
 
-const Audience = styled.p`
+const Audience = styled('p')`
   font-size: 14px;
   opacity: 0.75;
   margin: 0;
   max-width: 640px;
 `
 
-const Meta = styled.div`
+const Meta = styled('div')`
   display: flex;
   gap: 16px;
   flex-wrap: wrap;
@@ -293,7 +293,7 @@ const Meta = styled.div`
   opacity: 0.85;
 `
 
-const RescheduledNotice = styled.p`
+const RescheduledNotice = styled('p')`
   max-width: 640px;
   margin: 0;
   padding: 10px 14px;
@@ -309,7 +309,7 @@ const RescheduledNotice = styled.p`
   }
 `
 
-const CountdownStrip = styled.div`
+const CountdownStrip = styled('div')`
   display: flex;
   align-items: center;
   gap: 10px;
@@ -320,7 +320,7 @@ const CountdownStrip = styled.div`
   justify-content: center;
 `
 
-const CtaLink = styled.a`
+const CtaLink = styled('a')`
   display: inline-block;
   padding: 12px 24px;
   background: #1677ff;
@@ -335,20 +335,20 @@ const CtaLink = styled.a`
   }
 `
 
-const PersonaGrid = styled.div`
+const PersonaGrid = styled('div')`
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 12px;
   margin-top: 12px;
 `
 
-const WhyComeGrid = styled.div`
+const WhyComeGrid = styled('div')`
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: 12px;
 `
 
-const WhyCard = styled.div`
+const WhyCard = styled('div')`
   padding: 12px;
   border-radius: 8px;
   background: rgba(0, 0, 0, 0.03);
@@ -368,7 +368,7 @@ const WhyCard = styled.div`
   }
 `
 
-const PathGrid = styled.div`
+const PathGrid = styled('div')`
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 14px;
@@ -379,7 +379,7 @@ const PathGrid = styled.div`
   }
 `
 
-const PathCard = styled.a<{ $accent: string; $accentDark: string }>`
+const PathCard = styled('a')<{ $accent: string; $accentDark: string }>`
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -412,7 +412,7 @@ const PathCard = styled.a<{ $accent: string; $accentDark: string }>`
   }
 `
 
-const PathCardName = styled.div`
+const PathCardName = styled('div')`
   font-size: 16px;
   font-weight: 700;
   color: #111827;
@@ -423,7 +423,7 @@ const PathCardName = styled.div`
   }
 `
 
-const PathCardDesc = styled.div`
+const PathCardDesc = styled('div')`
   font-size: 13px;
   color: #4b5563;
   line-height: 1.6;
@@ -434,7 +434,7 @@ const PathCardDesc = styled.div`
   }
 `
 
-const PathCardFooter = styled.div`
+const PathCardFooter = styled('div')`
   display: flex;
   align-items: center;
   gap: 8px;
@@ -442,7 +442,7 @@ const PathCardFooter = styled.div`
   margin-top: 4px;
 `
 
-const PathAudienceBadge = styled.span`
+const PathAudienceBadge = styled('span')`
   font-size: 11px;
   padding: 2px 8px;
   border-radius: 999px;
@@ -456,13 +456,13 @@ const PathAudienceBadge = styled.span`
   }
 `
 
-const PathCount = styled.span`
+const PathCount = styled('span')`
   font-size: 11px;
   color: #9ca3af;
   margin-inline-start: auto;
 `
 
-const PathCardCta = styled.div`
+const PathCardCta = styled('div')`
   font-size: 12px;
   font-weight: 600;
   color: #6b7280;
@@ -473,7 +473,7 @@ const PathCardCta = styled.div`
   }
 `
 
-const ScheduleList = styled.ol`
+const ScheduleList = styled('ol')`
   list-style: none;
   padding: 0;
   margin: 0;
@@ -490,22 +490,21 @@ const ScheduleList = styled.ol`
   }
 `
 
-const Time = styled.span`
+const Time = styled('span')`
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   min-width: 110px;
-  direction: ltr;
   flex-shrink: 0;
 `
 
-const Filters = styled.div`
+const Filters = styled('div')`
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
   margin: 12px 0;
 `
 
-const FilterChip = styled.button<{ $active: boolean }>`
+const FilterChip = styled('button')<{ $active: boolean }>`
   cursor: pointer;
   user-select: none;
   padding: 5px 14px;
@@ -537,11 +536,11 @@ const FilterChip = styled.button<{ $active: boolean }>`
   }
 `
 
-const TrackBlock = styled.div<{ $accent: string }>`
+const TrackBlock = styled('div')<{ $accent: string }>`
   margin-top: 24px;
 `
 
-const TrackHeader = styled.div<{ $accent: string; $accentDark: string }>`
+const TrackHeader = styled('div')<{ $accent: string; $accentDark: string }>`
   padding: 10px 14px;
   border-radius: 8px;
   background: ${({ $accent }) => $accent}12;
@@ -576,13 +575,13 @@ const TrackHeader = styled.div<{ $accent: string; $accentDark: string }>`
   }
 `
 
-const EmptyTrack = styled.p`
+const EmptyTrack = styled('p')`
   font-size: 13px;
   opacity: 0.5;
   font-style: italic;
 `
 
-const MentorGrid = styled.div`
+const MentorGrid = styled('div')`
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 12px;
@@ -597,7 +596,7 @@ const MentorGrid = styled.div`
   }
 `
 
-const MentorCard = styled.div`
+const MentorCard = styled('div')`
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -623,12 +622,12 @@ const MentorCard = styled.div`
   }
 `
 
-const MentorEmoji = styled.div`
+const MentorEmoji = styled('div')`
   font-size: 28px;
   line-height: 1;
 `
 
-const MentorName = styled.div`
+const MentorName = styled('div')`
   font-size: 15px;
   font-weight: 600;
   color: #111827;
@@ -638,7 +637,7 @@ const MentorName = styled.div`
   }
 `
 
-const MentorRole = styled.div`
+const MentorRole = styled('div')`
   font-size: 12px;
   color: #6b7280;
   line-height: 1.4;
@@ -649,7 +648,7 @@ const MentorRole = styled.div`
   }
 `
 
-const NonDevBlock = styled.div`
+const NonDevBlock = styled('div')`
   margin-top: 24px;
   padding: 16px;
   border-radius: 8px;
@@ -666,7 +665,7 @@ const NonDevBlock = styled.div`
   }
 `
 
-const FaqItem = styled.div`
+const FaqItem = styled('div')`
   margin-bottom: 12px;
   dt {
     font-weight: 600;
@@ -682,7 +681,7 @@ const FaqItem = styled.div`
   }
 `
 
-const SponsorBlock = styled.div`
+const SponsorBlock = styled('div')`
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -702,12 +701,12 @@ const SponsorBlock = styled.div`
   }
 `
 
-const SponsorLogo = styled.div`
+const SponsorLogo = styled('div')`
   font-size: 18px;
   font-weight: 700;
 `
 
-const SponsorCallout = styled.div`
+const SponsorCallout = styled('div')`
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -726,7 +725,7 @@ const SponsorCallout = styled.div`
   }
 `
 
-const SponsorLinks = styled.div`
+const SponsorLinks = styled('div')`
   display: flex;
   gap: 16px;
   flex-wrap: wrap;
@@ -743,7 +742,7 @@ const SponsorLinks = styled.div`
   }
 `
 
-const SponsorLinkButton = styled.button`
+const SponsorLinkButton = styled('button')`
   background: none;
   border: none;
   padding: 0;
