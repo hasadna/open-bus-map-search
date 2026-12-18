@@ -1,6 +1,5 @@
-import { AsyncDuckDB, type AsyncDuckDBConnection, VoidLogger } from '@duckdb/duckdb-wasm'
-import workerUrl from '@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url'
-import wasmUrl from '@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url'
+import { type AsyncDuckDBConnection } from '@duckdb/duckdb-wasm'
+import { openConnection } from 'src/duckdb/engine'
 import {
   type CompletionCandidates,
   formatCell,
@@ -18,14 +17,8 @@ export interface QueryResult {
 let connection: Promise<AsyncDuckDBConnection> | undefined
 
 async function connect() {
-  const db = new AsyncDuckDB(new VoidLogger(), new Worker(workerUrl))
-  await db.instantiate(wasmUrl)
-  const conn = await db.connect()
-  const extensionRepository = new URL(
-    `${import.meta.env.BASE_URL}duckdb-extensions`,
-    window.location.href,
-  ).href
-  for (const statement of setupStatements(extensionRepository)) {
+  const conn = await openConnection()
+  for (const statement of setupStatements()) {
     await conn.query(statement)
   }
   return conn
