@@ -2,8 +2,12 @@ import type { Query } from './query'
 
 export type Routes = Record<string, (params: URLSearchParams) => Query>
 
-export function page(params: URLSearchParams, maxLimit = 15000) {
-  const limit = Number(params.get('limit') ?? 100)
+export function wantsCount(params: URLSearchParams) {
+  return /^(true|1|yes|on)$/i.test(params.get('get_count') ?? '')
+}
+
+export function page(params: URLSearchParams, maxLimit = 15000, defaultLimit = 100) {
+  const limit = Number(params.get('limit') ?? defaultLimit)
   const offset = Number(params.get('offset') ?? 0)
   if (!Number.isInteger(limit) || limit < 1 || limit > maxLimit || !Number.isSafeInteger(offset) || offset < 0) {
     throw new RangeError('Invalid limit or offset')
@@ -76,7 +80,7 @@ export function endpoints(table: string, fields: string, filters: string, relate
           }
         }
       }
-      const count = /^(true|1|yes|on)$/i.test(params.get('get_count') ?? '')
+      const count = wantsCount(params)
       let sql = `select ${count ? 'count(*) as count' : projection.join(', ')} from ${table} ${related?.joins ?? ''}`
       if (where.length) sql += ' where ' + where.join(' and ')
       if (!count) {

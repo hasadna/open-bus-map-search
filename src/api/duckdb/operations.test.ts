@@ -47,6 +47,8 @@ describe('DuckDB operations', () => {
   it('returns a timetable only for the requested line', () => {
     expect(run('/route_timetable/list', 'line_refs=23')[0]).toMatchObject({ name: 'Station', gtfs_ride_id: 'xyz' })
     expect(run('/route_timetable/list', 'line_refs=24')).toEqual([])
+    expect(run('/route_timetable/list', 'line_refs=23&offset=1')).toEqual([])
+    expect(run('/route_timetable/list', 'line_refs=23&get_count=yes&limit=0')).toEqual([{ count: 1n }])
     expect(() => run('/route_timetable/list', '')).toThrow()
   })
 

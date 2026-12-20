@@ -1,4 +1,7 @@
-﻿import type { Query } from './query'
+﻿import { israelDayBounds } from 'src/dayjs'
+import { civilDate } from 'src/model/time/civilDate'
+import { page, wantsCount } from './filters'
+import type { Query } from './query'
 
 export function required(params: URLSearchParams, name: string) {
   const value = params.get(name)
@@ -6,15 +9,11 @@ export function required(params: URLSearchParams, name: string) {
   return value
 }
 
-export function page(params: URLSearchParams, sql: string, values: Query['values'], order: string, defaultLimit = 100): Query {
-  if (/^(true|1|yes|on)$/i.test(params.get('get_count') ?? '')) {
+export function paginate(params: URLSearchParams, sql: string, values: Query['values'], order: string, defaultLimit = 100): Query {
+  if (wantsCount(params)) {
     return { sql: `SELECT count(*) AS count FROM (${sql})`, values }
   }
-  const limit = Number(params.get('limit') ?? defaultLimit)
-  const offset = Number(params.get('offset') ?? 0)
-  if (!Number.isInteger(limit) || limit < 1 || limit > 15000 || !Number.isInteger(offset) || offset < 0)
-    throw new Error('Invalid limit or offset')
-  return { sql: `${sql} ORDER BY ${order} LIMIT ? OFFSET ?`, values: [...values, limit, offset] }
+  return { sql: `${sql} ORDER BY ${order} LIMIT ? OFFSET ?`, values: [...values, ...page(params, undefined, defaultLimit)] }
 }
 
 function timetable(params: URLSearchParams) {
@@ -24,7 +23,7 @@ function timetable(params: URLSearchParams) {
   if (!lines && !(from && to)) throw new Error('Specify line_refs or both timetable dates')
   if (from && to && Date.parse(to) - Date.parse(from) > 86400000)
     throw new Error('Maximum timetable interval is one day')
-  return page(params, `
+  return paginate(params, `
     SELECT s.id, s.name, s.city, s.lat, s.lon, rs.arrival_time AS planned_arrival_time,
       r.start_time AS gtfs_line_start_time, r.id::VARCHAR AS gtfs_ride_id, rt.line_ref::VARCHAR AS gtfs_line_ref
     FROM gtfs_stop s
@@ -41,7 +40,7 @@ function timetable(params: URLSearchParams) {
 function arrivals(params: URLSearchParams) {
   const stop = params.get('gtfs_stop_id')
   const rides = params.get('gtfs_ride_ids')
-  return page(params, `
+  return paginate(params, `
     SELECT v.recorded_at_time AS actual_arrival_time
     FROM gtfs_stop s
     JOIN siri_ride_stop rs ON rs.gtfs_stop_id = s.id
@@ -53,20 +52,16 @@ function arrivals(params: URLSearchParams) {
     `, [stop, rides].filter((value): value is string => !!value), 'actual_arrival_time')
 }
 
-function jerusalemMidnight(date: string, days: number) {
-  const midnight = Date.parse(date + 'T00:00:00Z') + days * 86400000
-  const hours = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit' })
-  const offset = Number(hours.format(midnight - 4 * 3600000)) - 20
-  return new Date(midnight - offset * 3600000).toISOString()
-}
-
 function executions(params: URLSearchParams) {
+  const from = civilDate(required(params, 'date_from'))
+  const to = civilDate(required(params, 'date_to'))
+  if (!from || !to) throw new Error('Invalid date range')
   const filters = [
     required(params, 'operator_ref'), required(params, 'line_ref'),
-    jerusalemMidnight(required(params, 'date_from'), 0),
-    jerusalemMidnight(required(params, 'date_to'), 1),
+    israelDayBounds(from).start.toISOString(),
+    israelDayBounds(to).end.toISOString(),
   ]
-  return page(params, `
+  return paginate(params, `
     SELECT actual_start_time, planned_start_time, gtfs_ride_id
     FROM (
       SELECT r.scheduled_start_time AS actual_start_time

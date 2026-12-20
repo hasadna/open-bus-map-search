@@ -1,4 +1,4 @@
-import { page as paginate, required } from './operations'
+import { paginate, required } from './operations'
 import type { Query } from './query'
 import { endpoints, page, prefixed, type Routes } from './filters'
 
@@ -18,20 +18,14 @@ export const gtfs: Routes = {
   '/gtfs_rides_agg/list': params => rideTotals(params, false),
   '/gtfs_rides_agg/group_by': params => rideTotals(params, true),
   '/gtfs_agencies/list': params => {
-    const conditions: string[] = []
-    const values: (string | number)[] = []
-    for (const [key, operator] of [['date_from', '>='], ['date_to', '<=']]) {
-      const value = params.get(key)
-      if (value) {
-        conditions.push(`date ${operator} ?`)
-        values.push(value)
-      }
-    }
+    const dates = [['>=', params.get('date_from')], ['<=', params.get('date_to')]]
+      .filter((entry): entry is [string, string] => !!entry[1])
+    const conditions = dates.map(([operator]) => `date ${operator} ?`)
     return {
       sql: `select distinct date, operator_ref, agency_name from gtfs_route
         ${conditions.length ? 'where ' + conditions.join(' and ') : ''}
         order by date, agency_name limit ? offset ?`,
-      values: [...values, ...page(params, 100000)],
+      values: [...dates.map(([, date]) => date), ...page(params, 100000)],
     }
   },
   ...endpoints('gtfs_route', 'id ' + routeFields, routeFilters),
