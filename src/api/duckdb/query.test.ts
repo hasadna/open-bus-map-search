@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { gtfs } from './gtfs'
 import { selectFiles, withSources } from './query'
 
 describe('DuckDB daily files', () => {
@@ -28,6 +29,29 @@ describe('DuckDB daily files', () => {
 
   const files = ['12', '13', '14', '15'].map(day => 'gtfs_route/2026/12/' + day + '.parquet')
   const locationFiles = files.map(path => path.replace('gtfs_route', 'siri_vehicle_location'))
+
+  it.each(['/gtfs_rides_agg/list', '/gtfs_rides_agg/group_by'])('keeps route files across the join window for %s', endpoint => {
+    const params = new URLSearchParams('date_from=2026-12-14&date_to=2026-12-15&group_by=line_ref')
+    const { routePartitionRange } = gtfs[endpoint](params)
+    const routeFiles = [
+      'gtfs_route/2026/11/13.parquet',
+      'gtfs_route/2026/11/14.parquet',
+      ...files,
+      'gtfs_route/2027/01/13.parquet',
+      'gtfs_route/2027/01/14.parquet',
+    ]
+    expect(selectFiles(routeFiles, params, routePartitionRange)).toEqual(routeFiles.slice(1, -1))
+    const rideFiles = files.map(path => path.replace('gtfs_route', 'gtfs_ride'))
+    expect(selectFiles(rideFiles, params, routePartitionRange)).toEqual(rideFiles.slice(2))
+  })
+
+  it('keeps actual arrival files after midnight for a ride from the previous day', () => {
+    const params = new URLSearchParams('gtfs_ride_ids=2026-12-14:138')
+    for (const table of ['siri_vehicle_location', 'siri_ride_stop', 'siri_ride']) {
+      const dailyFiles = locationFiles.slice(2).map(path => path.replace('siri_vehicle_location', table))
+      expect(selectFiles(dailyFiles, params)).toEqual(dailyFiles)
+    }
+  })
 
   it('reads only the UTC day for a one-minute location request with an offset', () => {
     expect(selectFiles(locationFiles, new URLSearchParams({

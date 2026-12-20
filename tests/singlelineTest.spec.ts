@@ -51,6 +51,31 @@ test.describe('Single line page tests', () => {
     await expect(page.getByRole('combobox', { name: 'מספר קו' })).toBeEditable()
   })
 
+  test('clears the map and reloads routes after a backend switch', async ({ page }) => {
+    await selectOperator(page)
+    await fillLineNumber(page)
+    await selectRoute(page)
+    await expect(page.locator('#start-time-select')).toBeEditable({ timeout: 10000 })
+    await selectStartTime(page)
+    await expect(page.locator(BUS_MARKER_SELECTOR).first()).toBeVisible()
+
+    await page.route('**/alternate-stride/**', (route) => route.fulfill({ json: [] }))
+    await page.evaluate(() => {
+      localStorage.setItem('strideBackend', 'postgres')
+      localStorage.setItem('strideLiteApiBasePath', location.origin + '/alternate-stride')
+      window.dispatchEvent(new StorageEvent('storage', { key: 'strideLiteApiBasePath' }))
+    })
+
+    const routesResponse = page.waitForResponse(/\/alternate-stride\/gtfs_routes\/list\?/, { timeout: 10000 })
+    await page
+      .locator('select')
+      .filter({ has: page.getByRole('option', { name: 'ClickHouse' }) })
+      .selectOption('clickhouse')
+    await routesResponse
+    await expect(page.locator(BUS_MARKER_SELECTOR)).toHaveCount(0)
+    await expect(page.locator('#start-time-select')).toHaveValue('')
+  })
+
   test('should show and enable "choose route" dropdown after selecting line', async ({ page }) => {
     await selectOperator(page)
     await expect(page.locator('#route-select')).not.toBeEditable()
@@ -208,12 +233,13 @@ test.describe('Single line page tests', () => {
 
     // Sanity check that the dropdown actually got populated.
     await page.getByLabel('בחירת שעת התחלה').click()
-    expect(await page.getByRole('option').count()).toBeGreaterThan(0)
+    const rideOptions = page.getByRole('listbox').getByRole('option')
+    expect(await rideOptions.count()).toBeGreaterThan(0)
 
     const locationsResponse = page.waitForResponse((r) =>
       r.url().includes('/siri_vehicle_locations/list'),
     )
-    await page.getByRole('option').first().click()
+    await rideOptions.first().click()
     const response = await locationsResponse
 
     // Anti-regression: GPS pings must be ordered by recorded_at_time, not id.

@@ -13,6 +13,7 @@ const rideFilters = 'gtfs_route_id journey_ref_prefix start_time_from start_time
 export const relatedRoutes = prefixed('gtfs_route', routeFilters)
 export const relatedRides = prefixed('gtfs_ride', rideFilters)
 const joinRoute = 'join gtfs_route on gtfs_route.id = gtfs_ride.gtfs_route_id'
+const routeDateMarginDays = 30
 
 export const gtfs: Routes = {
   '/gtfs_rides_agg/list': params => rideTotals(params, false),
@@ -47,6 +48,9 @@ export const gtfs: Routes = {
 function rideTotals(params: URLSearchParams, grouped: boolean): Query {
   const from = required(params, 'date_from')
   const to = required(params, 'date_to')
+  const routeDate = Date.parse(from.slice(0, 10))
+  const routeDateMargin = routeDateMarginDays * 86400000
+  const routePartitionRange = { from: routeDate - routeDateMargin, to: routeDate + routeDateMargin }
   const values: Query['values'] = [from, to, from, from]
   let sql = `
     WITH hourly AS (
@@ -60,7 +64,7 @@ function rideTotals(params: URLSearchParams, grouped: boolean): Query {
       SELECT hourly.*, rt.operator_ref, rt.line_ref, rt.route_short_name, rt.route_long_name,
         lower(dayname(gtfs_route_hour)) AS day_of_week
       FROM hourly JOIN gtfs_route rt ON rt.id = hourly.gtfs_route_id
-      WHERE rt.date BETWEEN ?::DATE - 30 AND ?::DATE + 30`
+      WHERE rt.date BETWEEN ?::DATE - ${routeDateMarginDays} AND ?::DATE + ${routeDateMarginDays}`
   for (const [field, operator] of [['exclude_hours_from', '<'], ['exclude_hours_to', '>']] as const) {
     const hour = Number(params.get(field))
     if (!Number.isInteger(hour)) throw new Error(`Invalid ${field}`)
@@ -72,7 +76,7 @@ function rideTotals(params: URLSearchParams, grouped: boolean): Query {
   sql += ') SELECT '
   if (!grouped) {
     sql += 'gtfs_route_id, gtfs_route_hour, num_planned_rides, num_actual_rides, operator_ref FROM totals'
-    return paginate(params, sql, values, 'gtfs_route_hour, gtfs_route_id', 1000)
+    return { ...paginate(params, sql, values, 'gtfs_route_hour, gtfs_route_id', 1000), routePartitionRange }
   }
   const allowed = ['gtfs_route_date', 'gtfs_route_hour', 'operator_ref', 'day_of_week', 'line_ref']
   const fields = required(params, 'group_by').split(',').map(field => field.trim()).filter(Boolean)
@@ -83,5 +87,5 @@ function rideTotals(params: URLSearchParams, grouped: boolean): Query {
   }
   sql += `${fields.join(', ')}, count(*) AS total_routes, sum(num_planned_rides)::BIGINT AS total_planned_rides,
     sum(num_actual_rides)::BIGINT AS total_actual_rides FROM totals GROUP BY ALL`
-  return { sql, values }
+  return { sql, values, routePartitionRange }
 }

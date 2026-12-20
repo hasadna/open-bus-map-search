@@ -6,6 +6,7 @@ import { Link } from 'react-router'
 import { useGlobalSearch } from 'src/hooks/useGlobalSearch'
 import { usePageState } from 'src/hooks/usePageState'
 import { useSingleLineData } from 'src/hooks/useSingleLineData'
+import { useStrideBackend } from 'src/hooks/useStrideLiteOptIn'
 import { type CivilDate, todayCivilDate } from 'src/model/time/civilDate'
 import LineNumberSelector from 'src/pages/components/LineSelector'
 import OperatorSelector from 'src/pages/components/OperatorSelector'
@@ -250,4 +251,9 @@ const SingleLineMapPage = () => {
   )
 }
 
-export default SingleLineMapPage
+const SingleLineMap = () => {
+  const { backend } = useStrideBackend()
+  return <SingleLineMapPage key={backend} />
+}
+
+export default SingleLineMap

@@ -1,6 +1,7 @@
 export interface Query {
   sql: string
   values: (string | number | boolean)[]
+  routePartitionRange?: { from: number; to: number }
 }
 
 const tables = ['gtfs_route', 'gtfs_ride', 'gtfs_ride_stop', 'gtfs_stop',
@@ -60,10 +61,15 @@ async function fetchListing(table: string) {
   return files
 }
 
-export function selectFiles(files: string[], params: URLSearchParams) {
-  const ids = params.get('id') ?? params.get('gtfs_ride_ids') ?? params.get('gtfs_route_id')
+export function selectFiles(files: string[], params: URLSearchParams, routePartitionRange?: Query['routePartitionRange']) {
+  const table = files[0]?.split('/')[0]
+  const routeRange = table === 'gtfs_route' ? routePartitionRange : undefined
+  let ids = table?.startsWith('gtfs_') ? params.get('id') : null
+  if (table === 'gtfs_ride' || table === 'gtfs_ride_stop') ids ??= params.get('gtfs_ride_ids') ?? params.get('gtfs_route_id')
+  if (table === 'gtfs_route') ids ??= params.get('gtfs_route_id')
+  if (table === 'gtfs_stop') ids ??= params.get('gtfs_stop_id')
   const dates = ids?.split(',').map(id => id.trim().match(/^(\d{4}-\d{2}-\d{2}):/)?.[1])
-  if (dates?.length && dates.every(Boolean)) {
+  if (!routeRange && dates?.length && dates.every(Boolean)) {
     const days = new Set(dates.map(date => date!.replaceAll('-', '/') + '.parquet'))
     return files.filter(path => days.has(path.slice(path.indexOf('/') + 1)))
   }
@@ -86,9 +92,9 @@ export function selectFiles(files: string[], params: URLSearchParams) {
   const from = bounds.find(([key]) => key.endsWith('_from'))?.[1]
   const to = bounds.find(([key]) => key.endsWith('_to'))?.[1]
   const margin = files[0]?.startsWith('gtfs_') && params.has('date_from') ? 0 : 86400000
-  const start = from ? Date.parse(from.slice(0, 10)) - margin : -Infinity
-  const end = to ? Date.parse(to.slice(0, 10)) + margin :
-    params.has('recorded_from') ? start + 3 * 86400000 : Infinity
+  const start = routeRange?.from ?? (from ? Date.parse(from.slice(0, 10)) - margin : -Infinity)
+  const end = routeRange?.to ?? (to ? Date.parse(to.slice(0, 10)) + margin :
+    params.has('recorded_from') ? start + 3 * 86400000 : Infinity)
   return files.filter(path => {
     const day = Date.parse(path.split('/').slice(1).join('-').replace('.parquet', ''))
     return day >= start && day <= end
@@ -118,12 +124,12 @@ function source(table: string, files: string[], params: URLSearchParams) {
   return `SELECT * FROM ${parquet}`
 }
 
-export async function withSources(sql: string, params: URLSearchParams, signal?: AbortSignal | null) {
+export async function withSources(sql: string, params: URLSearchParams, signal?: AbortSignal | null, routePartitionRange?: Query['routePartitionRange']) {
   const used = tables.filter(table => new RegExp(`\\b${table}\\b`, 'i').test(sql))
   const sources = await Promise.all(used.map(async table => {
     if (paths[table]) return `${table} AS (SELECT * FROM read_parquet('${paths[table].replaceAll("'", "''")}'))`
     const files = await listFiles(table, signal)
-    const selected = selectFiles(files, params)
+    const selected = selectFiles(files, params, routePartitionRange)
     const urls = (selected.length ? selected : files.slice(0, 1)).map(file => bucket + file)
     return `${table} AS (${source(table, urls, params)}${selected.length ? '' : ' LIMIT 0'})`
   }))

@@ -79,7 +79,7 @@ export async function duckdbFetch(url: string, init?: RequestInit): Promise<Resp
     return Response.json({ detail: String(error) }, { status: 422 })
   }
   try {
-    query.sql = await withSources(query.sql, searchParams, signal)
+    query.sql = await withSources(query.sql, searchParams, signal, query.routePartitionRange)
     const rows = await executeQueued(query, signal)
     if (pathname.endsWith('/get')) {
       return rows.length ? Response.json(rows[0]) : Response.json({ message: 'No result found' }, { status: 404 })
