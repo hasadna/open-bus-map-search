@@ -1,7 +1,7 @@
 import { SiriVelocityAggregationPydanticModel } from '@hasadna/open-bus-api-client'
 import { useQueries } from '@tanstack/react-query'
 import { SIRI_API } from 'src/api/apiConfig'
-import { isStrideLiteSelected } from 'src/api/strideLite'
+import { strideBackend } from 'src/api/strideLite'
 import dayjs from 'src/dayjs'
 import { belongsToTile, roundingPrecision, type VelocityAggregationBounds } from './velocityTiles'
 
@@ -94,7 +94,7 @@ export async function fetchAggregation(
 ): Promise<SiriVelocityAggregationPydanticModel[]> {
   zoom = roundingPrecision(zoom)
   // The cache holds production's answers, so the experimental API must not be served from it
-  if (!isStrideLiteSelected() && date.isBefore(dayjs().subtract(1, 'day'))) {
+  if (strideBackend() === 'postgres' && date.isBefore(dayjs().subtract(1, 'day'))) {
     try {
       return await loadFromCache(bounds, date, zoom)
     } catch (e) {

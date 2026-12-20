@@ -3,11 +3,9 @@ import {
   AlertTitle,
   Box,
   Button,
-  FormControlLabel,
   Grid,
   Link,
   Stack,
-  Switch,
   Table,
   TableBody,
   TableCell,
@@ -27,7 +25,7 @@ import {
   strideLiteCoverageQueryOptions,
   strideLiteStatusQueryOptions,
 } from 'src/api/strideLite'
-import { useStrideLiteOptIn } from 'src/hooks/useStrideLiteOptIn'
+import { StrideLiteButton } from 'src/layout/header/StrideLiteButton'
 import { type CivilDate, civilDateToDayjs } from 'src/model/time/civilDate'
 import SkeletonLoader from 'src/shared/SkeletonLoader'
 import Widget from 'src/shared/Widget'
@@ -58,7 +56,6 @@ const BackendSwitch = ({ onConfigurationChange }: { onConfigurationChange: () =>
   const [basePath, setBasePath] = useState(strideLiteApiBasePath())
   const [urlError, setUrlError] = useState(false)
   const queryClient = useQueryClient()
-  const { optedIn, setOptedIn } = useStrideLiteOptIn()
 
   const saveBasePath = () => {
     const value = basePath.trim()
@@ -102,20 +99,7 @@ const BackendSwitch = ({ onConfigurationChange }: { onConfigurationChange: () =>
         disabled={basePath.trim() === strideLiteApiBasePath()}>
         {t('strideLite.save_api_base_url')}
       </Button>
-      <FormControlLabel
-        control={
-          <Switch
-            checked={optedIn}
-            disabled={!isStrideLiteConfigured()}
-            onChange={(event) => {
-              setOptedIn(event.target.checked)
-              onConfigurationChange()
-            }}
-            slotProps={{ input: { 'aria-label': t('strideLite.backend_switch_label') } }}
-          />
-        }
-        label={t('strideLite.backend_switch_label')}
-      />
+      <StrideLiteButton />
       {isStrideLiteConfigured() && (
         <Typography variant="body2" sx={{ color: 'text.secondary' }}>
           {t('strideLite.backend_switch_hint', {

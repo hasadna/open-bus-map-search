@@ -6,7 +6,7 @@ import { setupWorker } from 'msw/browser'
 import { Suspense, useEffect } from 'react'
 import { BrowserRouter } from 'react-router'
 import { applyStrideApiBasePath } from 'src/api/apiConfig'
-import { setStrideLiteOptedIn } from 'src/api/strideLite'
+import { setStrideBackend } from 'src/api/strideLite'
 import { ThemeProvider, useTheme } from 'src/layout/ThemeContext'
 import i18n from 'src/locale/allTranslations'
 import 'src/index.scss'
@@ -26,7 +26,7 @@ const queryClient = new QueryClient({
 queryClient.setQueryData(['version'], '1.2.3')
 
 // The stories' mocks answer production Stride URLs.
-setStrideLiteOptedIn(false)
+setStrideBackend('postgres')
 applyStrideApiBasePath()
 
 /**

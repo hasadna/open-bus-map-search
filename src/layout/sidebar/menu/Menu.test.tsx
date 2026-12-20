@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { setStrideLiteOptedIn } from 'src/api/strideLite'
+import { setStrideBackend } from 'src/api/strideLite'
 import Menu from './Menu'
 
 afterEach(() => {
@@ -18,11 +18,11 @@ const renderMenu = () =>
 describe('Menu', () => {
   test('links to the experimental API stats only while the experimental API is in use', () => {
     vi.stubEnv('VITE_STRIDE_LITE_API', 'https://stride-lite.example')
-    setStrideLiteOptedIn(false)
+    setStrideBackend('postgres')
     renderMenu()
     expect(screen.queryByRole('link', { name: 'Experimental API stats' })).not.toBeInTheDocument()
 
-    setStrideLiteOptedIn(true)
+    setStrideBackend('clickhouse')
     renderMenu()
     expect(screen.getByRole('link', { name: 'Experimental API stats' })).toHaveAttribute(
       'href',

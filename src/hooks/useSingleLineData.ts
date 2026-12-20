@@ -39,8 +39,8 @@ export const useSingleLineData = ({
 }: UseSingleLineDataOptions) => {
   const [routes, setRoutes] = useState<BusRoute[] | undefined>()
   const [options, setOptions] = useState<{ value: string; label: string }[]>([])
-  const [rideIdsByToken, setRideIdsByToken] = useState<Map<string, number[]>>(new Map())
-  const [vehicleRefById, setVehicleRefById] = useState<Map<number, string>>(new Map())
+  const [rideIdsByToken, setRideIdsByToken] = useState<Map<string, string[]>>(new Map())
+  const [vehicleRefById, setVehicleRefById] = useState<Map<string, string>>(new Map())
   const [positionGroups, setPositionGroups] = useState<PositionGroup[]>([])
   const [locationsAreLoading, setLocationsAreLoading] = useState(false)
   const [optionsAreLoading, setOptionsAreLoading] = useState(false)
@@ -74,11 +74,12 @@ export const useSingleLineData = ({
 
     getRoutesAsync(date, date, operatorId, lineNumber, controller.signal)
       .then((routes) => {
+        if (controller.signal.aborted) return
         setRoutes(routes)
         setError(undefined)
       })
       .catch((err: unknown) => {
-        if ((err as { cause?: { name?: string } })?.cause?.name !== 'AbortError') {
+        if (!controller.signal.aborted && (err as { cause?: { name?: string } })?.cause?.name !== 'AbortError') {
           setRoutes(undefined)
           onRouteKeyChange?.(null)
           setError(err instanceof Error ? err.message : 'Failed to fetch routes')
@@ -133,19 +134,20 @@ export const useSingleLineData = ({
       { signal: controller.signal },
     )
       .then((rides) => {
+        if (controller.signal.aborted) return
         const byTime = new Map<
           string,
-          { id: number; vehicleRef: string; ride: (typeof rides)[0] }[]
+          { id: string; vehicleRef: string; ride: (typeof rides)[0] }[]
         >()
         for (const ride of rides) {
           if (!ride.scheduledStartTime || !ride.vehicleRef || !ride.id) continue
           const key = toIsraelTimezone(ride.scheduledStartTime).format('HH:mm')
           if (!byTime.has(key)) byTime.set(key, [])
-          byTime.get(key)!.push({ id: ride.id, vehicleRef: ride.vehicleRef, ride })
+          byTime.get(key)!.push({ id: String(ride.id), vehicleRef: ride.vehicleRef, ride })
         }
 
-        const idMap = new Map<string, number[]>()
-        const vehMap = new Map<number, string>()
+        const idMap = new Map<string, string[]>()
+        const vehMap = new Map<string, string>()
         const opts: { value: string; label: string }[] = []
 
         byTime.forEach((group, key) => {
@@ -175,7 +177,7 @@ export const useSingleLineData = ({
         setVehicleRefById(vehMap)
       })
       .catch((err) => {
-        if (err?.name !== 'AbortError') console.error(err)
+        if (!controller.signal.aborted && err?.name !== 'AbortError') console.error(err)
       })
       .finally(() => {
         if (!controller.signal.aborted) setOptionsAreLoading(false)
@@ -185,16 +187,18 @@ export const useSingleLineData = ({
 
   // Fetch location pings for the selected ride(s), one group per vehicle
   useEffect(() => {
-    const rideIds = selectedRideIdsKey ? selectedRideIdsKey.split(',').map(Number) : []
+    const rideIds = selectedRideIdsKey ? selectedRideIdsKey.split(',') : []
+    setPositionGroups([])
     if (!rideIds.length) {
-      setPositionGroups([])
+      setLocationsAreLoading(false)
       return
     }
+    const controller = new AbortController()
     setLocationsAreLoading(true)
     Promise.all(
       rideIds.map((rideId, idx) =>
         SIRI_API.siriVehicleLocationsListGet({
-          siriRidesIds: rideId.toString(),
+          siriRidesIds: rideId,
           // siri_vehicle_location is sorted by time on the backend, so without a window a
           // single ride is looked for across the whole history. A day either side keeps
           // rides that cross midnight and late readings.
@@ -208,7 +212,7 @@ export const useSingleLineData = ({
           orderBy: 'recorded_at_time asc',
           limit: 10000,
           getCount: false,
-        }).then((data) => ({
+        }, { signal: controller.signal }).then((data) => ({
           color: ROUTE_COLORS[idx % ROUTE_COLORS.length],
           label: vehicleIDFormat(vehicleRefById.get(rideId)) ?? String(idx + 1),
           vehicleRef: vehicleRefById.get(rideId),
@@ -216,14 +220,21 @@ export const useSingleLineData = ({
         })),
       ),
     )
-      .then(setPositionGroups)
-      .catch(console.error)
-      .finally(() => setLocationsAreLoading(false))
+      .then((groups) => {
+        if (!controller.signal.aborted) setPositionGroups(groups)
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) console.error(error)
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLocationsAreLoading(false)
+      })
+    return () => controller.abort()
   }, [selectedRideIdsKey, vehicleRefById, dayStart, dayEnd])
 
   // Fetch planned stops for the black polyline
   const stopsQuery = useQuery({
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const scheduledTime = parsedStartTime?.scheduledTime
       const scheduledLine = parsedStartTime?.lineRef
       const [hour, minute] = scheduledTime ? scheduledTime.split(':').map(Number) : [0, 0]
@@ -232,12 +243,12 @@ export const useSingleLineData = ({
       if (selectedRoute?.routeIds && selectedRoute.routeIds.length > 0) {
         routeIds = selectedRoute.routeIds
       } else if (scheduledLine && operatorId) {
-        routeIds = (await getRoutesByLineRef(operatorId, scheduledLine, date)).map(
+        routeIds = (await getRoutesByLineRef(operatorId, scheduledLine, date, signal)).map(
           (route) => route.id,
         )
       }
       if (!routeIds || routeIds.length === 0) return []
-      return await getStopsForRouteAsync(routeIds, rideStartTime)
+      return await getStopsForRouteAsync(routeIds, rideStartTime, signal)
     },
     // Key on the resolved route ids (not the date-stable lineRef): during a date
     // change the previous date's route is briefly still selected, and fetching
@@ -249,6 +260,8 @@ export const useSingleLineData = ({
       selectedRoute?.routeIds?.join(','),
       dayStart.valueOf(),
       parsedStartTime?.scheduledTime,
+      parsedStartTime?.lineRef,
+      operatorId,
     ],
     enabled: !!(selectedRoute?.routeIds?.length || parsedStartTime?.lineRef),
   })

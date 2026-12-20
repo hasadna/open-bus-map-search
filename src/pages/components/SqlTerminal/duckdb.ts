@@ -17,7 +17,7 @@ export interface QueryResult {
 
 let connection: Promise<AsyncDuckDBConnection> | undefined
 
-async function connect() {
+export async function connect(terminal = true) {
   const worker = new Worker(workerUrl)
   try {
     const db = new AsyncDuckDB(new VoidLogger(), worker)
@@ -27,7 +27,7 @@ async function connect() {
       `${import.meta.env.BASE_URL}duckdb-extensions`,
       window.location.href,
     ).href
-    for (const statement of setupStatements(extensionRepository)) {
+    for (const statement of setupStatements(extensionRepository, terminal)) {
       await conn.query(statement)
     }
     return conn

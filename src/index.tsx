@@ -9,7 +9,8 @@ import { createStore, del, get, set } from 'idb-keyval'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { ReactGA } from './analytics'
-import { shouldPersistQueries } from './api/strideLite'
+import { applyStrideApiBasePath } from './api/apiConfig'
+import { isBackendStorageKey, shouldPersistQueries } from './api/strideLite'
 import App from './App'
 import './locale/allTranslations'
 import './index.scss'
@@ -21,8 +22,8 @@ const queryCacheStore = createStore('open-bus-map-search', 'react-query')
  *  app simply stops persisting. IndexedDB's quota is a share of free disk instead. */
 const persister = createAsyncStoragePersister({
   storage: {
-    getItem: (key) => get(key, queryCacheStore),
-    setItem: (key, value) => set(key, value, queryCacheStore),
+    getItem: (key) => shouldPersistQueries() ? get(key, queryCacheStore) : undefined,
+    setItem: (key, value) => shouldPersistQueries() ? set(key, value, queryCacheStore) : undefined,
     removeItem: (key) => del(key, queryCacheStore),
   },
   /* IndexedDB stores a structured clone, so the cache goes to disk as an object graph and
@@ -56,6 +57,12 @@ const queryClient = new QueryClient({
       refetchOnReconnect: false,
     },
   },
+})
+
+window.addEventListener('storage', ({ key }) => {
+  if (!isBackendStorageKey(key)) return
+  applyStrideApiBasePath()
+  void queryClient.resetQueries()
 })
 
 try {

@@ -9,15 +9,35 @@ import {
   SiriApi,
   UserCasesApi,
 } from '@hasadna/open-bus-api-client'
-import { setStrideLiteApiBasePath, strideApiBasePath } from './strideLite'
+import { setStrideLiteApiBasePath, strideApiBasePath, strideBackend } from './strideLite'
 
 export const STRIDE_API_BASE_PATH = strideApiBasePath()
-export const STRIDE_API_CONFIG = new Configuration({ basePath: STRIDE_API_BASE_PATH })
+let requests = new AbortController()
+
+function strideConfiguration() {
+  const backend = strideBackend()
+  const { signal } = requests
+  return new Configuration({
+    basePath: strideApiBasePath(),
+    fetchApi: async (input, init) => {
+      const options = { ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal }
+      if (backend !== 'duckdb') return fetch(input, options)
+      const { duckdbFetch } = await import('./duckdb/client')
+      options.signal.throwIfAborted()
+      return duckdbFetch(input instanceof Request ? input.url : String(input), options)
+    },
+  })
+}
+
+export const STRIDE_API_CONFIG = strideConfiguration()
 
 /** Apply a runtime backend change to the shared config used by all generated API clients. */
 export const applyStrideApiBasePath = (basePath?: string): void => {
   if (basePath !== undefined) setStrideLiteApiBasePath(basePath)
-  STRIDE_API_CONFIG.config = new Configuration({ basePath: strideApiBasePath() })
+  requests.abort()
+  requests = new AbortController()
+  STRIDE_API_CONFIG.config = strideConfiguration()
+  window.dispatchEvent(new Event('stride-backend-change'))
 }
 
 export const AGGREGATIONS_API = new AggregationsApi(STRIDE_API_CONFIG)
