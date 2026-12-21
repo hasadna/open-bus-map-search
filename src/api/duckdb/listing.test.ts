@@ -3,6 +3,23 @@ import { withSources } from './query'
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllEnvs()
+})
+
+it('lists and reads Parquet files from the configured S3 bucket', async () => {
+  vi.stubEnv('VITE_DUCKDB_S3', 'https://example.com')
+  vi.resetModules()
+  const { withSources: withConfiguredSources } = await import('./query')
+  const fetchListing = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+    new Response('<ListBucketResult><Key>gtfs_stop/2026/12/14.parquet</Key></ListBucketResult>'),
+  )
+
+  const query = await withConfiguredSources('SELECT * FROM gtfs_stop', new URLSearchParams())
+
+  expect(fetchListing).toHaveBeenCalledWith(
+    new URL('https://example.com/?list-type=2&prefix=gtfs_stop%2F'),
+  )
+  expect(query).toContain('https://example.com/gtfs_stop/2026/12/14.parquet')
 })
 
 it('shares a cold listing and lets one caller cancel while others wait', async () => {

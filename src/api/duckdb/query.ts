@@ -23,7 +23,11 @@ const paths: Record<string, string> = JSON.parse(
 )
 export const hasSnapshots = !!paths.siri_snapshot
 export const hasRawLocationFiles = !paths.siri_vehicle_location && !paths.siri_ride_stop
-const bucket = 'https://databus-duckdb.s3.amazonaws.com/'
+const configuredBucket: unknown = import.meta.env.VITE_DUCKDB_S3
+const bucket =
+  typeof configuredBucket === 'string' && configuredBucket.trim()
+    ? configuredBucket.trim().replace(/\/*$/, '/')
+    : 'https://databus-duckdb.s3.amazonaws.com/'
 export const HEATMAP_WINDOW_MS = 86_400_000
 const listings = new Map<string, { expires: number; files: string[] }>()
 const pendingListings = new Map<string, Promise<string[]>>()
