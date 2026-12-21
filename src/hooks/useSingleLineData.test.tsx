@@ -25,33 +25,58 @@ vi.mock('src/api/apiConfig', () => ({
           vehicleRef: '456',
           scheduledStartTime: new Date('2026-12-15T05:35Z'),
         },
+        {
+          id: '2262;5;2026-12-15-37517517',
+          vehicleRef: '789',
+          scheduledStartTime: new Date('2026-12-15T04:35Z'),
+        },
       ]),
     siriVehicleLocationsListGet: locations,
   },
 }))
 
-it('requests vehicle locations with the full DuckDB ride ID for the selected departure', async () => {
+it('batches rides for the departure, narrows the window and reuses cached results', async () => {
+  locations.mockClear()
+  locations.mockResolvedValueOnce([
+    { siriRideId: '2262;5;2026-12-15-37517517', lat: 32, lon: 35 },
+    { siriRideId: '2262;5;2026-12-15-37517515', lat: 31, lon: 34 },
+  ])
   const client = new QueryClient()
-  const { result } = renderHook(
-    () =>
+  const { result, rerender } = renderHook(
+    ({ rideTime }) =>
       useSingleLineData({
         date: civilDate('2026-12-15')!,
         operatorId: '5',
         lineNumber: '5',
         routeKey: 'route',
-        rideTime: '06:35',
+        rideTime,
       }),
     {
+      initialProps: { rideTime: '06:35' },
       wrapper: ({ children }) => (
         <QueryClientProvider client={client}>{children}</QueryClientProvider>
       ),
     },
   )
   await waitFor(() => expect(result.current.positionGroups[0]?.vehicleRef).toBe('123'))
+  expect(result.current.positionGroups.map((group) => group.positions[0].loc)).toEqual([
+    [31, 34],
+    [32, 35],
+  ])
   expect(locations).toHaveBeenCalledWith(
-    expect.objectContaining({ siriRidesIds: '2262;5;2026-12-15-37517515' }),
+    expect.objectContaining({
+      siriRidesIds: '2262;5;2026-12-15-37517515,2262;5;2026-12-15-37517517',
+      recordedAtTimeFrom: new Date('2026-12-15T02:35Z'),
+      recordedAtTimeTo: new Date('2026-12-15T10:35Z'),
+    }),
     { signal: expect.any(AbortSignal) },
   )
+  expect(locations).toHaveBeenCalledTimes(1)
+  rerender({ rideTime: '07:35' })
+  await waitFor(() => expect(result.current.positionGroups[0]?.vehicleRef).toBe('456'))
+  rerender({ rideTime: '06:35' })
+  expect(result.current.positionGroups[0]?.vehicleRef).toBe('123')
+  expect(locations).toHaveBeenCalledTimes(2)
 })
 
 it('cancels old vehicle and planned stop requests when the departure changes', async () => {

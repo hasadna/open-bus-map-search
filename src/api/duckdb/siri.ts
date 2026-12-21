@@ -8,7 +8,13 @@ import {
   stopFields,
 } from './gtfs'
 import { required } from './operations'
-import { hasRawLocationFiles, hasSnapshots, HEATMAP_WINDOW_MS, type Query } from './query'
+import {
+  hasRawLocationFiles,
+  hasRawVehicleLocations,
+  hasSnapshots,
+  HEATMAP_WINDOW_MS,
+  type Query,
+} from './query'
 
 const siriRide =
   'siri_route_id journey_ref scheduled_start_time vehicle_ref updated_first_last_vehicle_locations first_vehicle_location_id last_vehicle_location_id updated_duration_minutes duration_minutes journey_gtfs_ride_id route_gtfs_ride_id gtfs_ride_id'
@@ -27,6 +33,7 @@ const joinGtfs = `left join gtfs_ride on gtfs_ride.id = siri_ride.gtfs_ride_id
   left join gtfs_route on gtfs_route.id = gtfs_ride.gtfs_route_id`
 
 export const siri: Routes = {
+  '/single_line_map/locations': mapLocations,
   '/siri_velocity_aggregation/siri_velocity_aggregation': velocity,
   ...endpoints('siri_route', 'id line_ref operator_ref', 'line_refs operator_refs'),
   ...endpoints('siri_stop', 'id code', 'codes'),
@@ -91,6 +98,53 @@ export const siri: Routes = {
       },
     },
   ),
+}
+
+function mapLocations(params: URLSearchParams): Query {
+  const rideIds = [
+    ...new Set(
+      required(params, 'siri_rides__ids')
+        .split(',')
+        .map((id) => id.trim()),
+    ),
+  ]
+  if (rideIds.some((id) => !id) || rideIds.length > 1000) throw new RangeError('Invalid ride IDs')
+
+  const from = required(params, 'recorded_at_time_from')
+  const to = required(params, 'recorded_at_time_to')
+  const start = Date.parse(from)
+  const end = Date.parse(to)
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start > end)
+    throw new RangeError('Invalid location time range')
+
+  const bounds = coordinates.split(' ').map((key) => Number(required(params, key)))
+  if (!bounds.every(Number.isFinite) || bounds[0] > bounds[1] || bounds[2] > bounds[3])
+    throw new RangeError('Invalid geographic bounds')
+
+  const rideId = hasRawVehicleLocations ? 'location.siri_ride_id' : 'siri_ride.id'
+  const details = hasRawVehicleLocations
+    ? `location.map_line_ref AS siri_route__line_ref,
+      location.map_operator_ref AS siri_route__operator_ref,
+      location.vehicle_ref AS siri_ride__vehicle_ref`
+    : `siri_route.line_ref AS siri_route__line_ref,
+      siri_route.operator_ref AS siri_route__operator_ref,
+      siri_ride.vehicle_ref AS siri_ride__vehicle_ref,
+      siri_ride.scheduled_start_time AS siri_ride__scheduled_start_time`
+  const joins = hasRawVehicleLocations
+    ? ''
+    : `JOIN siri_ride_stop ON siri_ride_stop.id = location.siri_ride_stop_id ${joinRide} ${joinRoute}`
+  return {
+    sql: `SELECT location.id, ${rideId} AS siri_ride__id, location.recorded_at_time,
+      location.lon, location.lat, location.velocity, location.bearing, ${details}
+    FROM siri_vehicle_location location ${joins}
+    WHERE ${rideId} IN (${rideIds.map(() => '?').join(',')})
+      AND location.recorded_at_time BETWEEN ? AND ?
+      AND location.lon BETWEEN ? AND ? AND location.lat BETWEEN ? AND ?
+    QUALIFY row_number() OVER (PARTITION BY ${rideId}
+      ORDER BY location.recorded_at_time ASC, location.id DESC) <= 10000
+    ORDER BY location.recorded_at_time ASC, location.id DESC`,
+    values: [...rideIds, from, to, ...bounds],
+  }
 }
 
 function velocity(params: URLSearchParams): Query {

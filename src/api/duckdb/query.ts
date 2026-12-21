@@ -22,6 +22,7 @@ const paths: Record<string, string> = JSON.parse(
   typeof configuredPaths === 'string' && configuredPaths ? configuredPaths : '{}',
 )
 export const hasSnapshots = !!paths.siri_snapshot
+export const hasRawVehicleLocations = !paths.siri_vehicle_location
 export const hasRawLocationFiles = !paths.siri_vehicle_location && !paths.siri_ride_stop
 const configuredBucket: unknown = import.meta.env.VITE_DUCKDB_S3
 const bucket =
@@ -137,28 +138,47 @@ export function selectFiles(
   })
 }
 
+const compositeRideId = /^(\d+);(\d+);(\d{4}-\d{2}-\d{2})-(\d+)$/
+const rawRideColumns = ['line_ref', 'operator_ref', 'data_frame_ref', 'dated_vehicle_journey_ref']
+
 function source(table: string, files: string[], params: URLSearchParams) {
   const urls = files.map((file) => "'" + file.replaceAll("'", "''") + "'")
   const parquet = `read_parquet([${urls.join(',')}])`
-  const ride = params.get('siri_rides__ids')?.match(/^(\d+);(\d+);(\d{4}-\d{2}-\d{2})-(\d+)$/)
-  if (table === 'siri_ride_stop' && ride)
-    return `SELECT * FROM ${parquet} WHERE siri_ride_id = '${ride[0]}'`
+  const rides = params
+    .get('siri_rides__ids')
+    ?.split(',')
+    .map((id) => id.trim().match(compositeRideId))
+  // Mixed IDs must retain the outer filter without excluding any matching raw rows.
+  const rawRides = rides?.every((ride) => ride !== null) ? rides : undefined
+  const rideIds = rawRides?.map(([id]) => `'${id}'`).join(',')
+  if (table === 'siri_ride_stop' && rideIds)
+    return `SELECT * FROM ${parquet} WHERE siri_ride_id IN (${rideIds})`
   if (table === 'siri_ride')
     return `SELECT *, NULL::TIMESTAMP AS updated_first_last_vehicle_locations,
-    NULL::TIMESTAMP AS updated_duration_minutes FROM ${parquet}`
+    NULL::TIMESTAMP AS updated_duration_minutes FROM ${parquet}${rideIds ? ` WHERE id IN (${rideIds})` : ''}`
   if (table === 'siri_vehicle_location')
     return `SELECT
     line_ref || ';' || operator_ref || ';' || data_frame_ref || '-' || dated_vehicle_journey_ref AS siri_ride_id,
     strftime(recorded_at_time::TIMESTAMP, '%Y-%m-%d;%H:%M:%S') || ';' || siri_ride_id || ';' || vehicle_ref AS id,
     siri_ride_id || ';' || stop_point_ref || ';' || stop_order AS siri_ride_stop_id,
-    siri_snapshot_id, recorded_at_time, try_cast(vehicle_location_longitude AS DOUBLE) AS lon,
+    siri_snapshot_id, recorded_at_time, vehicle_ref::VARCHAR AS vehicle_ref, try_cast(line_ref AS BIGINT) AS map_line_ref,
+    try_cast(operator_ref AS BIGINT) AS map_operator_ref, try_cast(vehicle_location_longitude AS DOUBLE) AS lon,
     try_cast(vehicle_location_latitude AS DOUBLE) AS lat, try_cast(bearing AS INTEGER) AS bearing,
     try_cast(velocity AS INTEGER) AS velocity, NULL::INTEGER AS distance_from_journey_start,
     try_cast(distance_from_stop AS INTEGER) AS distance_from_siri_ride_stop_meters FROM ${parquet}
     ${
-      ride
-        ? `WHERE data_frame_ref = '${ride[3]}' AND dated_vehicle_journey_ref = '${ride[4]}'
-      AND line_ref = '${ride[1]}' AND operator_ref = '${ride[2]}'`
+      rawRides
+        ? 'WHERE ' +
+          rawRideColumns
+            .map((column, index) => {
+              // Independent scan filters let Parquet prune row groups by each raw column.
+              // The outer query still matches the full ID, excluding cross-product tuples.
+              const values = [...new Set(rawRides.map((ride) => `'${ride[index + 1]}'`))]
+              return values.length === 1
+                ? `${column} = ${values[0]}`
+                : `${column} IN (${values.join(',')})`
+            })
+            .join(' AND ')
         : ''
     }`
   if (table === 'siri_route')

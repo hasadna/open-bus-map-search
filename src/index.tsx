@@ -81,7 +81,9 @@ root.render(
         persister,
         dehydrateOptions: {
           shouldDehydrateQuery: (query) =>
-            shouldPersistQueries() && defaultShouldDehydrateQuery(query),
+            shouldPersistQueries() &&
+            query.meta?.memoryOnly !== true &&
+            defaultShouldDehydrateQuery(query),
         },
       }}>
       <App />

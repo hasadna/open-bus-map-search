@@ -3,7 +3,7 @@ import { gtfs } from './gtfs'
 import { selectFiles, withSources } from './query'
 
 describe('DuckDB daily files', () => {
-  it('filters location files by all parts of a single composite ride ID across midnight', async () => {
+  it('filters location files by every component of one or more composite ride IDs', async () => {
     const listing =
       '<ListBucketResult>' +
       ['14', '15', '16']
@@ -20,14 +20,17 @@ describe('DuckDB daily files', () => {
       })
       const query = await withSources(sql, params)
       expect(query).toContain(
-        "WHERE data_frame_ref = '2026-12-15' AND dated_vehicle_journey_ref = '37517515'",
+        "WHERE line_ref = '2262' AND operator_ref = '5' AND data_frame_ref = '2026-12-15' AND dated_vehicle_journey_ref = '37517515'",
       )
-      expect(query).toContain("AND line_ref = '2262' AND operator_ref = '5'")
       expect(query).toContain('siri_vehicle_location/2026/12/14.parquet')
       expect(query).toContain('siri_vehicle_location/2026/12/15.parquet')
       expect(query).not.toContain('siri_vehicle_location/2026/12/16.parquet')
       params.set('siri_rides__ids', '2262;5;2026-12-15-37517515,2262;5;2026-12-15-585258376')
-      expect(await withSources(sql, params)).not.toContain('WHERE data_frame_ref')
+      expect(await withSources(sql, params)).toContain(
+        "WHERE line_ref = '2262' AND operator_ref = '5' AND data_frame_ref = '2026-12-15' AND dated_vehicle_journey_ref IN ('37517515','585258376')",
+      )
+      params.set('siri_rides__ids', "2262;5;2026-12-15-37517515,invalid'id")
+      expect(await withSources(sql, params)).not.toContain('WHERE line_ref')
     } finally {
       fetchFiles.mockRestore()
     }

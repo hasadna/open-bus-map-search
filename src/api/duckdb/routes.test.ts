@@ -3,6 +3,34 @@ import { gtfs } from './gtfs'
 import { siri } from './siri'
 
 describe('Stride list queries', () => {
+  it('batches map rides in a projected location scan and caps each ride separately', () => {
+    const { sql, values } = siri['/single_line_map/locations'](
+      new URLSearchParams({
+        siri_rides__ids: '2262;5;2026-12-15-37517515,2262;5;2026-12-15-585258376',
+        recorded_at_time_from: '2026-12-15T12:00:00Z',
+        recorded_at_time_to: '2026-12-15T12:01:00Z',
+        lon__greater_or_equal: '34',
+        lon__lower_or_equal: '36.3',
+        lat__greater_or_equal: '29',
+        lat__lower_or_equal: '33.5',
+      }),
+    )
+    expect(sql).toContain('WHERE location.siri_ride_id IN (?,?)')
+    expect(sql).toContain('PARTITION BY location.siri_ride_id')
+    expect(sql).toContain('<= 10000')
+    expect(sql).not.toMatch(/join\s/i)
+    expect(values).toEqual([
+      '2262;5;2026-12-15-37517515',
+      '2262;5;2026-12-15-585258376',
+      '2026-12-15T12:00:00Z',
+      '2026-12-15T12:01:00Z',
+      34,
+      36.3,
+      29,
+      33.5,
+    ])
+  })
+
   it('queries raw vehicle locations with ride details without reading ride stops', () => {
     const params = new URLSearchParams({
       recorded_at_time_from: '2026-12-15T12:00:00Z',
