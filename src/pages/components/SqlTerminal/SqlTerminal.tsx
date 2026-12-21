@@ -25,6 +25,7 @@ import {
   MAX_DISPLAYED_ROWS,
   suggest,
   VEHICLE_LOCATIONS_VIEW,
+  VIEWS,
   wordAt,
 } from './sql'
 
@@ -136,7 +137,10 @@ export default function SqlTerminal({ onClose }: Readonly<{ onClose: () => void 
       .then(() => {
         if (!active) return
         setReady(true)
-        print({ kind: 'info', text: t('sqlTerminal.ready', { view: VEHICLE_LOCATIONS_VIEW }) })
+        print({
+          kind: 'info',
+          text: t('sqlTerminal.ready', { views: VIEWS.join(', '), view: VEHICLE_LOCATIONS_VIEW }),
+        })
       })
       .catch((error: unknown) => {
         if (active) print({ kind: 'error', text: String(error) })

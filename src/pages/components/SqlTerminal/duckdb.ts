@@ -1,13 +1,7 @@
 import { AsyncDuckDB, type AsyncDuckDBConnection, VoidLogger } from '@duckdb/duckdb-wasm'
 import workerUrl from '@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url'
 import wasmUrl from '@duckdb/duckdb-wasm/dist/duckdb-eh.wasm?url'
-import {
-  type CompletionCandidates,
-  formatCell,
-  MAX_DISPLAYED_ROWS,
-  setupStatements,
-  VEHICLE_LOCATIONS_VIEW,
-} from './sql'
+import { type CompletionCandidates, formatCell, MAX_DISPLAYED_ROWS, setupStatements } from './sql'
 
 export interface QueryResult {
   columns: string[]
@@ -70,7 +64,7 @@ async function column(sql: string) {
 
 export async function getCompletionCandidates(): Promise<CompletionCandidates> {
   const [columns, functions] = await Promise.all([
-    column(`SELECT column_name AS name FROM (DESCRIBE ${VEHICLE_LOCATIONS_VIEW})`),
+    column('SELECT DISTINCT column_name AS name FROM duckdb_columns() WHERE NOT internal'),
     column(
       "SELECT DISTINCT function_name AS name FROM duckdb_functions() WHERE regexp_matches(function_name, '^[a-z][a-z0-9_]*$')",
     ),

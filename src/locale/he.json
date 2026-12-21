@@ -584,7 +584,7 @@
     "title": "טרמינל SQL",
     "tab": "טרמינל",
     "loading": "טוען את DuckDB…",
-    "ready": "מוכן. אפשר לשאול את הטבלה {{view}}, למשל: SELECT COUNT(*) FROM {{view}};",
+    "ready": "מוכן. אפשר לשאול את הטבלאות: {{views}}. למשל: SELECT COUNT(*) FROM {{view}};",
     "placeholder": "שאילתת SQL, ‏Enter להרצה, ‏Tab להשלמה",
     "stop": "עצירת השאילתה",
     "close": "סגירה",
