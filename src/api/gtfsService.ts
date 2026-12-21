@@ -55,21 +55,27 @@ export async function getStopsForRouteAsync(
 
   for (const routeId of routeIds) {
     signal?.throwIfAborted()
-    const rides = await GTFS_API.gtfsRidesListGet({
-      gtfsRouteId: routeId,
-      startTimeFrom: time.subtract(1, 'day').second(0).millisecond(0).toDate(),
-      startTimeTo: time.add(1, 'day').second(0).millisecond(0).toDate(),
-      limit: 1,
-      orderBy: 'start_time',
-    }, { signal })
+    const rides = await GTFS_API.gtfsRidesListGet(
+      {
+        gtfsRouteId: routeId,
+        startTimeFrom: time.subtract(1, 'day').second(0).millisecond(0).toDate(),
+        startTimeTo: time.add(1, 'day').second(0).millisecond(0).toDate(),
+        limit: 1,
+        orderBy: 'start_time',
+      },
+      { signal },
+    )
     signal?.throwIfAborted()
     if (rides.length === 0) {
       continue
     }
     const rideRepresentative = rides[0]
-    const rideStops = await GTFS_API.gtfsRideStopsListGet({
-      gtfsRideIds: rideRepresentative.id!.toString(),
-    }, { signal })
+    const rideStops = await GTFS_API.gtfsRideStopsListGet(
+      {
+        gtfsRideIds: rideRepresentative.id!.toString(),
+      },
+      { signal },
+    )
     signal?.throwIfAborted()
     await Promise.all(
       rideStops.map(async (rideStop) => {

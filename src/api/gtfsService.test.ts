@@ -1,15 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { GTFS_API } from 'src/api/apiConfig'
+import type { GTFS_API } from 'src/api/apiConfig'
 import { strideBackend } from 'src/api/strideLite'
 import dayjs from 'src/dayjs'
 import { getStopsForRouteAsync } from './gtfsService'
 
+const { gtfsRidesListGet, gtfsRideStopsListGet, gtfsStopsGetGet } = vi.hoisted(() => ({
+  gtfsRidesListGet: vi.fn<typeof GTFS_API.gtfsRidesListGet>(),
+  gtfsRideStopsListGet: vi.fn<typeof GTFS_API.gtfsRideStopsListGet>(),
+  gtfsStopsGetGet: vi.fn<typeof GTFS_API.gtfsStopsGetGet>(),
+}))
+
 vi.mock('src/api/apiConfig', () => ({
-  GTFS_API: {
-    gtfsRidesListGet: vi.fn(),
-    gtfsRideStopsListGet: vi.fn(),
-    gtfsStopsGetGet: vi.fn(),
-  },
+  GTFS_API: { gtfsRidesListGet, gtfsRideStopsListGet, gtfsStopsGetGet },
 }))
 
 vi.mock('src/api/strideLite', () => ({ strideBackend: vi.fn() }))
@@ -17,7 +19,15 @@ vi.mock('src/api/strideLite', () => ({ strideBackend: vi.fn() }))
 const date = new Date('2026-12-14T00:00:00Z')
 const startTime = new Date('2026-12-14T09:30:00Z')
 const arrivalTime = new Date('2026-12-14T09:35:00Z')
-const stop = { id: 40, date, code: 123, name: 'Station', city: 'Pardes Hanna', lat: 32.5, lon: 34.9 }
+const stop = {
+  id: 40,
+  date,
+  code: 123,
+  name: 'Station',
+  city: 'Pardes Hanna',
+  lat: 32.5,
+  lon: 34.9,
+}
 const rideStop = { gtfsStopId: stop.id, stopSequence: 2, arrivalTime }
 const expectedStop = {
   date,
@@ -33,8 +43,8 @@ const expectedStop = {
 
 beforeEach(() => {
   vi.resetAllMocks()
-  vi.mocked(GTFS_API.gtfsRidesListGet).mockResolvedValue([{ id: 10, gtfsRouteId: 1, startTime }])
-  vi.mocked(GTFS_API.gtfsStopsGetGet).mockResolvedValue(stop)
+  gtfsRidesListGet.mockResolvedValue([{ id: 10, gtfsRouteId: 1, startTime }])
+  gtfsStopsGetGet.mockResolvedValue(stop)
 })
 
 describe('getStopsForRouteAsync', () => {
@@ -49,7 +59,7 @@ describe('getStopsForRouteAsync', () => {
       gtfsStopLat: stop.lat,
       gtfsStopLon: stop.lon,
     }
-    vi.mocked(GTFS_API.gtfsRideStopsListGet).mockResolvedValue([
+    gtfsRideStopsListGet.mockResolvedValue([
       joinedStop,
       { ...joinedStop, stopSequence: 1, gtfsStopId: 41, gtfsStopCode: 456 },
     ])
@@ -58,27 +68,35 @@ describe('getStopsForRouteAsync', () => {
       { ...expectedStop, stopSequence: 1, stopId: 41, key: '456', code: '456' },
       expectedStop,
     ])
-    expect(GTFS_API.gtfsStopsGetGet).not.toHaveBeenCalled()
+    expect(gtfsStopsGetGet).not.toHaveBeenCalled()
   })
 
-  it.each(['postgres', 'duckdb'] as const)('looks up missing stop details with %s', async (backend) => {
-    vi.mocked(strideBackend).mockReturnValue(backend)
-    vi.mocked(GTFS_API.gtfsRideStopsListGet).mockResolvedValue([rideStop])
+  it.each(['postgres', 'duckdb'] as const)(
+    'looks up missing stop details with %s',
+    async (backend) => {
+      vi.mocked(strideBackend).mockReturnValue(backend)
+      gtfsRideStopsListGet.mockResolvedValue([rideStop])
 
-    expect(await getStopsForRouteAsync([1], dayjs(startTime))).toEqual([expectedStop])
-    expect(GTFS_API.gtfsStopsGetGet).toHaveBeenCalledExactlyOnceWith({ id: stop.id }, { signal: undefined })
-  })
+      expect(await getStopsForRouteAsync([1], dayjs(startTime))).toEqual([expectedStop])
+      expect(gtfsStopsGetGet).toHaveBeenCalledExactlyOnceWith(
+        { id: stop.id },
+        { signal: undefined },
+      )
+    },
+  )
 
   it('does not request stop details after the planned ride lookup is cancelled', async () => {
     const controller = new AbortController()
-    vi.mocked(GTFS_API.gtfsRidesListGet).mockImplementation(async () => {
+    gtfsRidesListGet.mockImplementation(() => {
       controller.abort()
-      return [{ id: 10, gtfsRouteId: 1, startTime }]
+      return Promise.resolve([{ id: 10, gtfsRouteId: 1, startTime }])
     })
 
-    await expect(getStopsForRouteAsync([1], dayjs(startTime), controller.signal)).rejects.toMatchObject({
+    await expect(
+      getStopsForRouteAsync([1], dayjs(startTime), controller.signal),
+    ).rejects.toMatchObject({
       name: 'AbortError',
     })
-    expect(GTFS_API.gtfsRideStopsListGet).not.toHaveBeenCalled()
+    expect(gtfsRideStopsListGet).not.toHaveBeenCalled()
   })
 })

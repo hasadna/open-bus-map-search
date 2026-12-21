@@ -2,8 +2,8 @@ import { applyStrideApiBasePath, STRIDE_API_CONFIG } from './apiConfig'
 import {
   isStrideLiteConfigured,
   isStrideLiteSelected,
-  setStrideLiteApiBasePath,
   setStrideBackend,
+  setStrideLiteApiBasePath,
   shouldPersistQueries,
   strideApiBasePath,
   strideLiteApiBasePath,

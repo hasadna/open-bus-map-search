@@ -22,8 +22,9 @@ const queryCacheStore = createStore('open-bus-map-search', 'react-query')
  *  app simply stops persisting. IndexedDB's quota is a share of free disk instead. */
 const persister = createAsyncStoragePersister({
   storage: {
-    getItem: (key) => shouldPersistQueries() ? get(key, queryCacheStore) : undefined,
-    setItem: (key, value) => shouldPersistQueries() ? set(key, value, queryCacheStore) : undefined,
+    getItem: (key) => (shouldPersistQueries() ? get(key, queryCacheStore) : undefined),
+    setItem: (key, value) =>
+      shouldPersistQueries() ? set(key, value, queryCacheStore) : undefined,
     removeItem: (key) => del(key, queryCacheStore),
   },
   /* IndexedDB stores a structured clone, so the cache goes to disk as an object graph and

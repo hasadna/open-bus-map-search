@@ -9,7 +9,11 @@ export function setupStatements(extensionRepository: string, terminal = true) {
     'LOAD httpfs',
     "SET s3_region = 'us-east-1'",
     "SET s3_url_style = 'vhost'",
-    ...(terminal ? [`CREATE VIEW ${VEHICLE_LOCATIONS_VIEW} AS SELECT * FROM read_parquet('${VEHICLE_LOCATIONS_FILES}')`] : []),
+    ...(terminal
+      ? [
+          `CREATE VIEW ${VEHICLE_LOCATIONS_VIEW} AS SELECT * FROM read_parquet('${VEHICLE_LOCATIONS_FILES}')`,
+        ]
+      : []),
   ]
 }
 

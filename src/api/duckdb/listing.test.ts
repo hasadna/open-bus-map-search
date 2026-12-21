@@ -7,9 +7,11 @@ afterEach(() => {
 
 it('shares a cold listing and lets one caller cancel while others wait', async () => {
   let resolveListing!: (response: Response) => void
-  const fetchListing = vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise(resolve => {
-    resolveListing = resolve
-  }))
+  const fetchListing = vi.spyOn(globalThis, 'fetch').mockReturnValue(
+    new Promise((resolve) => {
+      resolveListing = resolve
+    }),
+  )
   const controller = new AbortController()
   const sql = 'SELECT * FROM gtfs_stop'
   const params = new URLSearchParams()
@@ -19,7 +21,9 @@ it('shares a cold listing and lets one caller cancel while others wait', async (
 
   controller.abort()
   await expect(cancelled).rejects.toMatchObject({ name: 'AbortError' })
-  resolveListing(new Response('<ListBucketResult><Key>gtfs_stop/2026/12/14.parquet</Key></ListBucketResult>'))
+  resolveListing(
+    new Response('<ListBucketResult><Key>gtfs_stop/2026/12/14.parquet</Key></ListBucketResult>'),
+  )
 
   for (const query of await allWaiting) {
     expect(query).toContain('gtfs_stop/2026/12/14.parquet')
@@ -29,16 +33,21 @@ it('shares a cold listing and lets one caller cancel while others wait', async (
 })
 
 it('retries an S3 listing after a shared failure', async () => {
-  const fetchListing = vi.spyOn(globalThis, 'fetch')
+  const fetchListing = vi
+    .spyOn(globalThis, 'fetch')
     .mockResolvedValueOnce(new Response(null, { status: 503 }))
-    .mockResolvedValueOnce(new Response('<ListBucketResult><Key>gtfs_route/2026/12/14.parquet</Key></ListBucketResult>'))
+    .mockResolvedValueOnce(
+      new Response('<ListBucketResult><Key>gtfs_route/2026/12/14.parquet</Key></ListBucketResult>'),
+    )
   const sql = 'SELECT * FROM gtfs_route'
   const params = new URLSearchParams()
   const failures = await Promise.allSettled([withSources(sql, params), withSources(sql, params)])
-  expect(failures).toEqual(Array.from({ length: 2 }, () => ({
-    status: 'rejected',
-    reason: new Error('Cannot list gtfs_route (503)'),
-  })))
+  expect(failures).toEqual(
+    Array.from({ length: 2 }, () => ({
+      status: 'rejected',
+      reason: new Error('Cannot list gtfs_route (503)'),
+    })),
+  )
   await expect(withSources(sql, params)).resolves.toContain('gtfs_route/2026/12/14.parquet')
   expect(fetchListing).toHaveBeenCalledTimes(2)
 })

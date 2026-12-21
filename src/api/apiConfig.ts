@@ -20,7 +20,10 @@ function strideConfiguration() {
   return new Configuration({
     basePath: strideApiBasePath(),
     fetchApi: async (input, init) => {
-      const options = { ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal }
+      const options = {
+        ...init,
+        signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
+      }
       if (backend !== 'duckdb') return fetch(input, options)
       const { duckdbFetch } = await import('./duckdb/client')
       options.signal.throwIfAborted()

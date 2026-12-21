@@ -79,7 +79,10 @@ export const useSingleLineData = ({
         setError(undefined)
       })
       .catch((err: unknown) => {
-        if (!controller.signal.aborted && (err as { cause?: { name?: string } })?.cause?.name !== 'AbortError') {
+        if (
+          !controller.signal.aborted &&
+          (err as { cause?: { name?: string } })?.cause?.name !== 'AbortError'
+        ) {
           setRoutes(undefined)
           onRouteKeyChange?.(null)
           setError(err instanceof Error ? err.message : 'Failed to fetch routes')
@@ -197,22 +200,25 @@ export const useSingleLineData = ({
     setLocationsAreLoading(true)
     Promise.all(
       rideIds.map((rideId, idx) =>
-        SIRI_API.siriVehicleLocationsListGet({
-          siriRidesIds: rideId,
-          // siri_vehicle_location is sorted by time on the backend, so without a window a
-          // single ride is looked for across the whole history. A day either side keeps
-          // rides that cross midnight and late readings.
-          recordedAtTimeFrom: dayStart.subtract(1, 'day').toDate(),
-          recordedAtTimeTo: dayEnd.add(1, 'day').toDate(),
-          // Israel bounding box — drops null/zero-coordinate and stray pings at the API level
-          latGreaterOrEqual: 29.0,
-          latLowerOrEqual: 33.5,
-          lonGreaterOrEqual: 34.0,
-          lonLowerOrEqual: 36.3,
-          orderBy: 'recorded_at_time asc',
-          limit: 10000,
-          getCount: false,
-        }, { signal: controller.signal }).then((data) => ({
+        SIRI_API.siriVehicleLocationsListGet(
+          {
+            siriRidesIds: rideId,
+            // siri_vehicle_location is sorted by time on the backend, so without a window a
+            // single ride is looked for across the whole history. A day either side keeps
+            // rides that cross midnight and late readings.
+            recordedAtTimeFrom: dayStart.subtract(1, 'day').toDate(),
+            recordedAtTimeTo: dayEnd.add(1, 'day').toDate(),
+            // Israel bounding box — drops null/zero-coordinate and stray pings at the API level
+            latGreaterOrEqual: 29.0,
+            latLowerOrEqual: 33.5,
+            lonGreaterOrEqual: 34.0,
+            lonLowerOrEqual: 36.3,
+            orderBy: 'recorded_at_time asc',
+            limit: 10000,
+            getCount: false,
+          },
+          { signal: controller.signal },
+        ).then((data) => ({
           color: ROUTE_COLORS[idx % ROUTE_COLORS.length],
           label: vehicleIDFormat(vehicleRefById.get(rideId)) ?? String(idx + 1),
           vehicleRef: vehicleRefById.get(rideId),

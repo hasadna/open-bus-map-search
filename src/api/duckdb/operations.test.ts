@@ -1,17 +1,26 @@
 ﻿import { createRequire } from 'node:module'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { siri } from './siri'
 import { gtfs } from './gtfs'
 import { operations } from './operations'
+import { siri } from './siri'
 
 const requireModule = createRequire(import.meta.url)
-const duckdb: typeof import('@duckdb/duckdb-wasm/blocking') = requireModule('@duckdb/duckdb-wasm/blocking')
+const duckdb: typeof import('@duckdb/duckdb-wasm/blocking') = requireModule(
+  '@duckdb/duckdb-wasm/blocking',
+)
 const routes = { ...operations, ...siri, ...gtfs }
 let connection: ReturnType<Awaited<ReturnType<typeof duckdb.createDuckDB>>['connect']>
 
 beforeAll(async () => {
-  const bundle = { mainModule: requireModule.resolve('@duckdb/duckdb-wasm/dist/duckdb-eh.wasm'), mainWorker: '' }
-  const db = await duckdb.createDuckDB({ mvp: bundle, eh: bundle }, new duckdb.VoidLogger(), duckdb.NODE_RUNTIME)
+  const bundle = {
+    mainModule: requireModule.resolve('@duckdb/duckdb-wasm/dist/duckdb-eh.wasm'),
+    mainWorker: '',
+  }
+  const db = await duckdb.createDuckDB(
+    { mvp: bundle, eh: bundle },
+    new duckdb.VoidLogger(),
+    duckdb.NODE_RUNTIME,
+  )
   await db.instantiate()
   connection = db.connect()
   connection.query(`
@@ -35,7 +44,10 @@ function run(path: string, query: string) {
   const { sql, values } = routes[path](new URLSearchParams(query))
   const statement = connection.prepare(sql)
   try {
-    return statement.query(...values).toArray().map(row => row.toJSON())
+    return statement
+      .query(...values)
+      .toArray()
+      .map((row) => row.toJSON() as Record<string, unknown>)
   } finally {
     statement.close()
   }
@@ -45,16 +57,22 @@ describe('DuckDB operations', () => {
   const dates = 'date_from=2026-01-01&date_to=2026-01-01'
 
   it('returns a timetable only for the requested line', () => {
-    expect(run('/route_timetable/list', 'line_refs=23')[0]).toMatchObject({ name: 'Station', gtfs_ride_id: 'xyz' })
+    expect(run('/route_timetable/list', 'line_refs=23')[0]).toMatchObject({
+      name: 'Station',
+      gtfs_ride_id: 'xyz',
+    })
     expect(run('/route_timetable/list', 'line_refs=24')).toEqual([])
     expect(run('/route_timetable/list', 'line_refs=23&offset=1')).toEqual([])
-    expect(run('/route_timetable/list', 'line_refs=23&get_count=yes&limit=0')).toEqual([{ count: 1n }])
+    expect(run('/route_timetable/list', 'line_refs=23&get_count=yes&limit=0')).toEqual([
+      { count: 1n },
+    ])
     expect(() => run('/route_timetable/list', '')).toThrow()
   })
 
   it('returns the time of the nearest observation', () => {
-    expect(run('/stop_arrivals/list', 'gtfs_stop_id=abc&gtfs_ride_ids=xyz')[0].actual_arrival_time)
-      .toBe(Date.parse('2026-01-01T02:16:00Z'))
+    expect(
+      run('/stop_arrivals/list', 'gtfs_stop_id=abc&gtfs_ride_ids=xyz')[0].actual_arrival_time,
+    ).toBe(Date.parse('2026-01-01T02:16:00Z'))
   })
 
   it('matches scheduled rides by time and route', () => {
@@ -66,7 +84,9 @@ describe('DuckDB operations', () => {
   it('counts hourly rides and validates grouping fields', () => {
     expect(run('/gtfs_rides_agg/list', dates)[0].num_actual_rides).toBe(1n)
     expect(run('/gtfs_rides_agg/list', dates + '&exclude_hours_from=2')).toEqual([])
-    expect(run('/gtfs_rides_agg/group_by', dates + '&group_by=operator_ref')[0].total_planned_rides).toBe(1n)
+    expect(
+      run('/gtfs_rides_agg/group_by', dates + '&group_by=operator_ref')[0].total_planned_rides,
+    ).toBe(1n)
     expect(() => run('/gtfs_rides_agg/group_by', dates + '&group_by=id')).toThrow()
   })
 

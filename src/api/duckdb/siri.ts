@@ -1,11 +1,21 @@
-import { required } from './operations'
 import { endpoints, prefixed, type Routes } from './filters'
-import { relatedRides, relatedRoutes, rideFields, rideStopFields, routeFields, stopFields } from './gtfs'
+import {
+  relatedRides,
+  relatedRoutes,
+  rideFields,
+  rideStopFields,
+  routeFields,
+  stopFields,
+} from './gtfs'
+import { required } from './operations'
 import { hasRawLocationFiles, hasSnapshots, HEATMAP_WINDOW_MS, type Query } from './query'
 
-const siriRide = 'siri_route_id journey_ref scheduled_start_time vehicle_ref updated_first_last_vehicle_locations first_vehicle_location_id last_vehicle_location_id updated_duration_minutes duration_minutes journey_gtfs_ride_id route_gtfs_ride_id gtfs_ride_id'
-const location = 'siri_snapshot_id siri_ride_stop_id recorded_at_time lon lat bearing velocity distance_from_journey_start distance_from_siri_ride_stop_meters'
-const coordinates = 'lon__greater_or_equal lon__lower_or_equal lat__greater_or_equal lat__lower_or_equal'
+const siriRide =
+  'siri_route_id journey_ref scheduled_start_time vehicle_ref updated_first_last_vehicle_locations first_vehicle_location_id last_vehicle_location_id updated_duration_minutes duration_minutes journey_gtfs_ride_id route_gtfs_ride_id gtfs_ride_id'
+const location =
+  'siri_snapshot_id siri_ride_stop_id recorded_at_time lon lat bearing velocity distance_from_journey_start distance_from_siri_ride_stop_meters'
+const coordinates =
+  'lon__greater_or_equal lon__lower_or_equal lat__greater_or_equal lat__lower_or_equal'
 const recorded = 'recorded_at_time_from recorded_at_time_to'
 const scheduled = 'scheduled_start_time_from scheduled_start_time_to'
 const joinRoute = 'join siri_route on siri_route.id = siri_ride.siri_route_id'
@@ -20,18 +30,31 @@ export const siri: Routes = {
   '/siri_velocity_aggregation/siri_velocity_aggregation': velocity,
   ...endpoints('siri_route', 'id line_ref operator_ref', 'line_refs operator_refs'),
   ...endpoints('siri_stop', 'id code', 'codes'),
-  ...endpoints('siri_snapshot',
+  ...endpoints(
+    'siri_snapshot',
     'id snapshot_id etl_status etl_start_time etl_end_time error num_successful_parse_vehicle_locations num_failed_parse_vehicle_locations num_added_siri_rides num_added_siri_ride_stops num_added_siri_routes num_added_siri_stops last_heartbeat created_by',
-    'snapshot_id_prefix'),
-  ...endpoints('siri_ride', 'id ' + siriRide,
+    'snapshot_id_prefix',
+  ),
+  ...endpoints(
+    'siri_ride',
+    'id ' + siriRide,
     `siri_route_ids siri_route__line_refs siri_route__operator_refs journey_ref_prefix journey_refs vehicle_refs
-    ${scheduled} ${relatedRoutes} ${relatedRides}`, {
+    ${scheduled} ${relatedRoutes} ${relatedRides}`,
+    {
       joins: `${joinRoute} ${joinGtfs}`,
-      fields: { siri_route: 'line_ref operator_ref', gtfs_ride: rideFields, gtfs_route: routeFields },
-    }),
-  ...endpoints('siri_ride_stop', 'id siri_stop_id siri_ride_id order gtfs_stop_id nearest_siri_vehicle_location_id',
+      fields: {
+        siri_route: 'line_ref operator_ref',
+        gtfs_ride: rideFields,
+        gtfs_route: routeFields,
+      },
+    },
+  ),
+  ...endpoints(
+    'siri_ride_stop',
+    'id siri_stop_id siri_ride_id order gtfs_stop_id nearest_siri_vehicle_location_id',
     `siri_stop_ids siri_ride_ids gtfs_date_from gtfs_date_to ${prefixed('gtfs_stop', coordinates)}
-    ${prefixed('siri_ride', scheduled)} ${prefixed('siri_vehicle_location', coordinates + ' ' + recorded)}`, {
+    ${prefixed('siri_ride', scheduled)} ${prefixed('siri_vehicle_location', coordinates + ' ' + recorded)}`,
+    {
       joins: `${joinRide}
         join siri_stop on siri_stop.id = siri_ride_stop.siri_stop_id
         left join gtfs_stop on gtfs_stop.id = siri_ride_stop.gtfs_stop_id
@@ -47,19 +70,27 @@ export const siri: Routes = {
         gtfs_ride: rideFields,
         gtfs_route: routeFields,
       },
-    }),
-  ...endpoints('siri_vehicle_location', 'id ' + location,
+    },
+  ),
+  ...endpoints(
+    'siri_vehicle_location',
+    'id ' + location,
     `siri_vehicle_location_ids siri_snapshot_ids siri_ride_stop_ids ${recorded} ${coordinates}
     siri_routes__line_ref siri_ride__vehicle_ref siri_routes__operator_ref siri_rides__ids siri_routes__ids
-    siri_rides__schedualed_start_time_from siri_rides__schedualed_start_time_to ${prefixed('siri_rides', scheduled)}`, {
+    siri_rides__schedualed_start_time_from siri_rides__schedualed_start_time_to ${prefixed('siri_rides', scheduled)}`,
+    {
       joins: `${joinLocationRide} ${joinRoute}
         ${hasSnapshots ? 'join siri_snapshot on siri_snapshot.id = siri_vehicle_location.siri_snapshot_id' : ''}`,
-      extra: hasSnapshots ? 'siri_snapshot.snapshot_id as siri_snapshot__snapshot_id' : 'null as siri_snapshot__snapshot_id',
+      extra: hasSnapshots
+        ? 'siri_snapshot.snapshot_id as siri_snapshot__snapshot_id'
+        : 'null as siri_snapshot__snapshot_id',
       fields: {
         siri_route: 'id line_ref operator_ref',
-        siri_ride: 'id journey_ref scheduled_start_time vehicle_ref first_vehicle_location_id last_vehicle_location_id duration_minutes gtfs_ride_id',
+        siri_ride:
+          'id journey_ref scheduled_start_time vehicle_ref first_vehicle_location_id last_vehicle_location_id duration_minutes gtfs_ride_id',
       },
-    }),
+    },
+  ),
 }
 
 function velocity(params: URLSearchParams): Query {
@@ -67,7 +98,8 @@ function velocity(params: URLSearchParams): Query {
   if (!Number.isInteger(precision) || precision < 0 || precision > 10)
     throw new Error('Invalid rounding_precision')
   const bounds = ['lon_min', 'lon_max', 'lat_min', 'lat_max'].map((key, i) =>
-    Number(params.get(key) ?? [34.25, 35.7, 29.5, 33.33][i]))
+    Number(params.get(key) ?? [34.25, 35.7, 29.5, 33.33][i]),
+  )
   if (!bounds.every(Number.isFinite)) throw new Error('Invalid geographic bounds')
   const from = required(params, 'recorded_from')
   const scale = 2 ** precision
@@ -87,6 +119,14 @@ function velocity(params: URLSearchParams): Query {
     SELECT rounded_lon, rounded_lat, count(*) AS total_sample_count,
       avg(rolling_average) AS average_rolling_avg, stddev_samp(rolling_average) AS stddev_rolling_avg
     FROM rolling GROUP BY rounded_lon, rounded_lat ORDER BY rounded_lon, rounded_lat`,
-    values: [scale, scale, scale, scale, ...bounds, from, new Date(Date.parse(from) + HEATMAP_WINDOW_MS).toISOString()],
+    values: [
+      scale,
+      scale,
+      scale,
+      scale,
+      ...bounds,
+      from,
+      new Date(Date.parse(from) + HEATMAP_WINDOW_MS).toISOString(),
+    ],
   }
 }

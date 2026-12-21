@@ -9,11 +9,20 @@ export function required(params: URLSearchParams, name: string) {
   return value
 }
 
-export function paginate(params: URLSearchParams, sql: string, values: Query['values'], order: string, defaultLimit = 100): Query {
+export function paginate(
+  params: URLSearchParams,
+  sql: string,
+  values: Query['values'],
+  order: string,
+  defaultLimit = 100,
+): Query {
   if (wantsCount(params)) {
     return { sql: `SELECT count(*) AS count FROM (${sql})`, values }
   }
-  return { sql: `${sql} ORDER BY ${order} LIMIT ? OFFSET ?`, values: [...values, ...page(params, undefined, defaultLimit)] }
+  return {
+    sql: `${sql} ORDER BY ${order} LIMIT ? OFFSET ?`,
+    values: [...values, ...page(params, undefined, defaultLimit)],
+  }
 }
 
 function timetable(params: URLSearchParams) {
@@ -23,7 +32,9 @@ function timetable(params: URLSearchParams) {
   if (!lines && !(from && to)) throw new Error('Specify line_refs or both timetable dates')
   if (from && to && Date.parse(to) - Date.parse(from) > 86400000)
     throw new Error('Maximum timetable interval is one day')
-  return paginate(params, `
+  return paginate(
+    params,
+    `
     SELECT s.id, s.name, s.city, s.lat, s.lon, rs.arrival_time AS planned_arrival_time,
       r.start_time AS gtfs_line_start_time, r.id::VARCHAR AS gtfs_ride_id, rt.line_ref::VARCHAR AS gtfs_line_ref
     FROM gtfs_stop s
@@ -34,13 +45,18 @@ function timetable(params: URLSearchParams) {
       ${from ? 'AND r.start_time >= ?::TIMESTAMPTZ' : ''}
       ${to ? 'AND r.start_time <= ?::TIMESTAMPTZ' : ''}
       ${lines ? "AND rt.line_ref IN (SELECT unnest(string_split(?, ','))::BIGINT)" : ''}
-    `, [from, to, lines].filter((value): value is string => !!value), 'planned_arrival_time')
+    `,
+    [from, to, lines].filter((value): value is string => !!value),
+    'planned_arrival_time',
+  )
 }
 
 function arrivals(params: URLSearchParams) {
   const stop = params.get('gtfs_stop_id')
   const rides = params.get('gtfs_ride_ids')
-  return paginate(params, `
+  return paginate(
+    params,
+    `
     SELECT v.recorded_at_time AS actual_arrival_time
     FROM gtfs_stop s
     JOIN siri_ride_stop rs ON rs.gtfs_stop_id = s.id
@@ -49,7 +65,10 @@ function arrivals(params: URLSearchParams) {
     WHERE true
       ${stop ? 'AND s.id = ?' : ''}
       ${rides ? "AND r.route_gtfs_ride_id IN (SELECT trim(unnest(string_split(?, ','))))" : ''}
-    `, [stop, rides].filter((value): value is string => !!value), 'actual_arrival_time')
+    `,
+    [stop, rides].filter((value): value is string => !!value),
+    'actual_arrival_time',
+  )
 }
 
 function executions(params: URLSearchParams) {
@@ -57,11 +76,14 @@ function executions(params: URLSearchParams) {
   const to = civilDate(required(params, 'date_to'))
   if (!from || !to) throw new Error('Invalid date range')
   const filters = [
-    required(params, 'operator_ref'), required(params, 'line_ref'),
+    required(params, 'operator_ref'),
+    required(params, 'line_ref'),
     israelDayBounds(from).start.toISOString(),
     israelDayBounds(to).end.toISOString(),
   ]
-  return paginate(params, `
+  return paginate(
+    params,
+    `
     SELECT actual_start_time, planned_start_time, gtfs_ride_id
     FROM (
       SELECT r.scheduled_start_time AS actual_start_time
@@ -75,7 +97,10 @@ function executions(params: URLSearchParams) {
       WHERE rt.operator_ref = ? AND rt.line_ref = ?
         AND r.start_time >= ?::TIMESTAMPTZ AND r.start_time < ?::TIMESTAMPTZ
     ) planned ON actual_start_time = planned_start_time
-  `, [...filters, ...filters], 'planned_start_time, actual_start_time')
+  `,
+    [...filters, ...filters],
+    'planned_start_time, actual_start_time',
+  )
 }
 
 export const operations: Record<string, (params: URLSearchParams) => Query> = {

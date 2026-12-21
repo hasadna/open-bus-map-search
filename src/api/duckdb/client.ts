@@ -1,24 +1,34 @@
 import { connect } from 'src/pages/components/SqlTerminal/duckdb'
 import { gtfs } from './gtfs'
 import { operations } from './operations'
-import { withSources, type Query } from './query'
+import { type Query, withSources } from './query'
 import { siri } from './siri'
 
-const routes: Record<string, (params: URLSearchParams) => Query> = { ...gtfs, ...siri, ...operations }
+const routes: Record<string, (params: URLSearchParams) => Query> = {
+  ...gtfs,
+  ...siri,
+  ...operations,
+}
 let connection: ReturnType<typeof connect> | undefined
 let queue = Promise.resolve()
 
 type Connection = Awaited<ReturnType<typeof connect>>
 
-async function execute(query: Query, signal: AbortSignal | null | undefined, onConnection: (db: Connection) => void) {
+async function execute(
+  query: Query,
+  signal: AbortSignal | null | undefined,
+  onConnection: (db: Connection) => void,
+) {
   signal?.throwIfAborted()
-  connection ??= connect(false).then(async db => {
-    await db.query('LOAD json')
-    return db
-  }).catch(error => {
-    connection = undefined
-    throw error
-  })
+  connection ??= connect(false)
+    .then(async (db) => {
+      await db.query('LOAD json')
+      return db
+    })
+    .catch((error) => {
+      connection = undefined
+      throw error
+    })
   const db = await connection
   signal?.throwIfAborted()
   onConnection(db)
@@ -26,11 +36,19 @@ async function execute(query: Query, signal: AbortSignal | null | undefined, onC
   try {
     signal?.throwIfAborted()
     const result = await statement.send(...query.values)
-    const rows = []
+    const rows: Record<string, unknown>[] = []
     for await (const batch of result) {
-      for (const row of batch) rows.push(JSON.parse(row.payload, (_, value) => typeof value === 'string'
-        ? value.replace(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}(?:\.\d+)?)\+00$/, '$1T$2Z')
-        : value))
+      for (const row of batch) {
+        const payload: unknown = row.payload
+        if (typeof payload !== 'string') throw new Error('Invalid DuckDB row payload')
+        rows.push(
+          JSON.parse(payload, (_, value: unknown) =>
+            typeof value === 'string'
+              ? value.replace(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}(?:\.\d+)?)\+00$/, '$1T$2Z')
+              : value,
+          ) as Record<string, unknown>,
+        )
+      }
     }
     signal?.throwIfAborted()
     return rows
@@ -49,15 +67,23 @@ async function executeQueued(query: Query, signal?: AbortSignal | null) {
         connection = undefined
         void activeConnection.bindings.terminate()
       }
-      reject(signal?.reason)
+      const reason: unknown = signal?.reason
+      reject(reason instanceof Error ? reason : new DOMException('Query aborted', 'AbortError'))
     }
     signal?.addEventListener('abort', cancel, { once: true })
   })
-  const pending = queue.then(() => Promise.race([
-    execute(query, signal, db => { activeConnection = db }),
-    aborted,
-  ]))
-  queue = pending.then(() => undefined, () => undefined)
+  const pending = queue.then(() =>
+    Promise.race([
+      execute(query, signal, (db) => {
+        activeConnection = db
+      }),
+      aborted,
+    ]),
+  )
+  queue = pending.then(
+    () => undefined,
+    () => undefined,
+  )
   try {
     return await Promise.race([pending, aborted])
   } finally {
@@ -82,7 +108,9 @@ export async function duckdbFetch(url: string, init?: RequestInit): Promise<Resp
     query.sql = await withSources(query.sql, searchParams, signal, query.routePartitionRange)
     const rows = await executeQueued(query, signal)
     if (pathname.endsWith('/get')) {
-      return rows.length ? Response.json(rows[0]) : Response.json({ message: 'No result found' }, { status: 404 })
+      return rows.length
+        ? Response.json(rows[0])
+        : Response.json({ message: 'No result found' }, { status: 404 })
     }
     return Response.json(rows[0]?.count ?? rows)
   } catch (error) {

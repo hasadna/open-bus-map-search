@@ -4,15 +4,28 @@ export interface Query {
   routePartitionRange?: { from: number; to: number }
 }
 
-const tables = ['gtfs_route', 'gtfs_ride', 'gtfs_ride_stop', 'gtfs_stop',
-  'siri_snapshot', 'siri_route', 'siri_stop', 'siri_ride_stop', 'siri_ride', 'siri_vehicle_location']
+const tables = [
+  'gtfs_route',
+  'gtfs_ride',
+  'gtfs_ride_stop',
+  'gtfs_stop',
+  'siri_snapshot',
+  'siri_route',
+  'siri_stop',
+  'siri_ride_stop',
+  'siri_ride',
+  'siri_vehicle_location',
+]
 
-const paths: Record<string, string> = JSON.parse(import.meta.env.VITE_DUCKDB_PATHS || '{}')
+const configuredPaths: unknown = import.meta.env.VITE_DUCKDB_PATHS
+const paths: Record<string, string> = JSON.parse(
+  typeof configuredPaths === 'string' && configuredPaths ? configuredPaths : '{}',
+)
 export const hasSnapshots = !!paths.siri_snapshot
 export const hasRawLocationFiles = !paths.siri_vehicle_location && !paths.siri_ride_stop
 const bucket = 'https://databus-duckdb.s3.amazonaws.com/'
 export const HEATMAP_WINDOW_MS = 86_400_000
-const listings = new Map<string, { expires: number, files: string[] }>()
+const listings = new Map<string, { expires: number; files: string[] }>()
 const pendingListings = new Map<string, Promise<string[]>>()
 
 async function listFiles(table: string, signal?: AbortSignal | null) {
@@ -29,7 +42,10 @@ async function listFiles(table: string, signal?: AbortSignal | null) {
 
   let onAbort: (() => void) | undefined
   const aborted = new Promise<never>((_, reject) => {
-    onAbort = () => reject(signal.reason)
+    onAbort = () => {
+      const reason: unknown = signal.reason
+      reject(reason instanceof Error ? reason : new DOMException('Listing aborted', 'AbortError'))
+    }
     signal.addEventListener('abort', onAbort, { once: true })
   })
   try {
@@ -61,54 +77,73 @@ async function fetchListing(table: string) {
   return files
 }
 
-export function selectFiles(files: string[], params: URLSearchParams, routePartitionRange?: Query['routePartitionRange']) {
+export function selectFiles(
+  files: string[],
+  params: URLSearchParams,
+  routePartitionRange?: Query['routePartitionRange'],
+) {
   const table = files[0]?.split('/')[0]
   const routeRange = table === 'gtfs_route' ? routePartitionRange : undefined
   let ids = table?.startsWith('gtfs_') ? params.get('id') : null
-  if (table === 'gtfs_ride' || table === 'gtfs_ride_stop') ids ??= params.get('gtfs_ride_ids') ?? params.get('gtfs_route_id')
+  if (table === 'gtfs_ride' || table === 'gtfs_ride_stop')
+    ids ??= params.get('gtfs_ride_ids') ?? params.get('gtfs_route_id')
   if (table === 'gtfs_route') ids ??= params.get('gtfs_route_id')
   if (table === 'gtfs_stop') ids ??= params.get('gtfs_stop_id')
-  const dates = ids?.split(',').map(id => id.trim().match(/^(\d{4}-\d{2}-\d{2}):/)?.[1])
+  const dates = ids?.split(',').map((id) => id.trim().match(/^(\d{4}-\d{2}-\d{2}):/)?.[1])
   if (!routeRange && dates?.length && dates.every(Boolean)) {
-    const days = new Set(dates.map(date => date!.replaceAll('-', '/') + '.parquet'))
-    return files.filter(path => days.has(path.slice(path.indexOf('/') + 1)))
+    const days = new Set(dates.map((date) => date!.replaceAll('-', '/') + '.parquet'))
+    return files.filter((path) => days.has(path.slice(path.indexOf('/') + 1)))
   }
   const heatmapFrom = params.get('recorded_from')
   const recordedFrom = Date.parse(heatmapFrom ?? params.get('recorded_at_time_from') ?? '')
-  const recordedTo = heatmapFrom === null
-    ? Date.parse(params.get('recorded_at_time_to') ?? '')
-    : recordedFrom + HEATMAP_WINDOW_MS
-  if (files[0]?.startsWith('siri_vehicle_location/') &&
-    Number.isFinite(recordedFrom) && Number.isFinite(recordedTo)) {
+  const recordedTo =
+    heatmapFrom === null
+      ? Date.parse(params.get('recorded_at_time_to') ?? '')
+      : recordedFrom + HEATMAP_WINDOW_MS
+  if (
+    files[0]?.startsWith('siri_vehicle_location/') &&
+    Number.isFinite(recordedFrom) &&
+    Number.isFinite(recordedTo)
+  ) {
     const firstDay = new Date(recordedFrom).toISOString().slice(0, 10).replaceAll('-', '/')
     const lastDay = new Date(recordedTo).toISOString().slice(0, 10).replaceAll('-', '/')
-    return files.filter(path => {
+    return files.filter((path) => {
       const day = path.slice('siri_vehicle_location/'.length, -'.parquet'.length)
       return day >= firstDay && day <= lastDay
     })
   }
-  const bounds = [...params].filter(([key, value]) =>
-    /(?:date|time|recorded)_(from|to)$/.test(key) && /^\d{4}-\d{2}-\d{2}/.test(value))
+  const bounds = [...params].filter(
+    ([key, value]) =>
+      /(?:date|time|recorded)_(from|to)$/.test(key) && /^\d{4}-\d{2}-\d{2}/.test(value),
+  )
   const from = bounds.find(([key]) => key.endsWith('_from'))?.[1]
   const to = bounds.find(([key]) => key.endsWith('_to'))?.[1]
   const margin = files[0]?.startsWith('gtfs_') && params.has('date_from') ? 0 : 86400000
   const start = routeRange?.from ?? (from ? Date.parse(from.slice(0, 10)) - margin : -Infinity)
-  const end = routeRange?.to ?? (to ? Date.parse(to.slice(0, 10)) + margin :
-    params.has('recorded_from') ? start + 3 * 86400000 : Infinity)
-  return files.filter(path => {
+  const end =
+    routeRange?.to ??
+    (to
+      ? Date.parse(to.slice(0, 10)) + margin
+      : params.has('recorded_from')
+        ? start + 3 * 86400000
+        : Infinity)
+  return files.filter((path) => {
     const day = Date.parse(path.split('/').slice(1).join('-').replace('.parquet', ''))
     return day >= start && day <= end
   })
 }
 
 function source(table: string, files: string[], params: URLSearchParams) {
-  const urls = files.map(file => "'" + file.replaceAll("'", "''") + "'")
+  const urls = files.map((file) => "'" + file.replaceAll("'", "''") + "'")
   const parquet = `read_parquet([${urls.join(',')}])`
   const ride = params.get('siri_rides__ids')?.match(/^(\d+);(\d+);(\d{4}-\d{2}-\d{2})-(\d+)$/)
-  if (table === 'siri_ride_stop' && ride) return `SELECT * FROM ${parquet} WHERE siri_ride_id = '${ride[0]}'`
-  if (table === 'siri_ride') return `SELECT *, NULL::TIMESTAMP AS updated_first_last_vehicle_locations,
+  if (table === 'siri_ride_stop' && ride)
+    return `SELECT * FROM ${parquet} WHERE siri_ride_id = '${ride[0]}'`
+  if (table === 'siri_ride')
+    return `SELECT *, NULL::TIMESTAMP AS updated_first_last_vehicle_locations,
     NULL::TIMESTAMP AS updated_duration_minutes FROM ${parquet}`
-  if (table === 'siri_vehicle_location') return `SELECT
+  if (table === 'siri_vehicle_location')
+    return `SELECT
     line_ref || ';' || operator_ref || ';' || data_frame_ref || '-' || dated_vehicle_journey_ref AS siri_ride_id,
     strftime(recorded_at_time::TIMESTAMP, '%Y-%m-%d;%H:%M:%S') || ';' || siri_ride_id || ';' || vehicle_ref AS id,
     siri_ride_id || ';' || stop_point_ref || ';' || stop_order AS siri_ride_stop_id,
@@ -116,22 +151,36 @@ function source(table: string, files: string[], params: URLSearchParams) {
     try_cast(vehicle_location_latitude AS DOUBLE) AS lat, try_cast(bearing AS INTEGER) AS bearing,
     try_cast(velocity AS INTEGER) AS velocity, NULL::INTEGER AS distance_from_journey_start,
     try_cast(distance_from_stop AS INTEGER) AS distance_from_siri_ride_stop_meters FROM ${parquet}
-    ${ride ? `WHERE data_frame_ref = '${ride[3]}' AND dated_vehicle_journey_ref = '${ride[4]}'
-      AND line_ref = '${ride[1]}' AND operator_ref = '${ride[2]}'` : ''}`
-  if (table === 'siri_route') return `SELECT DISTINCT id, try_cast(line_ref AS BIGINT) AS line_ref,
+    ${
+      ride
+        ? `WHERE data_frame_ref = '${ride[3]}' AND dated_vehicle_journey_ref = '${ride[4]}'
+      AND line_ref = '${ride[1]}' AND operator_ref = '${ride[2]}'`
+        : ''
+    }`
+  if (table === 'siri_route')
+    return `SELECT DISTINCT id, try_cast(line_ref AS BIGINT) AS line_ref,
     try_cast(operator_ref AS BIGINT) AS operator_ref FROM ${parquet}`
-  if (table === 'siri_stop') return `SELECT DISTINCT id, try_cast(code AS BIGINT) AS code FROM ${parquet}`
+  if (table === 'siri_stop')
+    return `SELECT DISTINCT id, try_cast(code AS BIGINT) AS code FROM ${parquet}`
   return `SELECT * FROM ${parquet}`
 }
 
-export async function withSources(sql: string, params: URLSearchParams, signal?: AbortSignal | null, routePartitionRange?: Query['routePartitionRange']) {
-  const used = tables.filter(table => new RegExp(`\\b${table}\\b`, 'i').test(sql))
-  const sources = await Promise.all(used.map(async table => {
-    if (paths[table]) return `${table} AS (SELECT * FROM read_parquet('${paths[table].replaceAll("'", "''")}'))`
-    const files = await listFiles(table, signal)
-    const selected = selectFiles(files, params, routePartitionRange)
-    const urls = (selected.length ? selected : files.slice(0, 1)).map(file => bucket + file)
-    return `${table} AS (${source(table, urls, params)}${selected.length ? '' : ' LIMIT 0'})`
-  }))
+export async function withSources(
+  sql: string,
+  params: URLSearchParams,
+  signal?: AbortSignal | null,
+  routePartitionRange?: Query['routePartitionRange'],
+) {
+  const used = tables.filter((table) => new RegExp(`\\b${table}\\b`, 'i').test(sql))
+  const sources = await Promise.all(
+    used.map(async (table) => {
+      if (paths[table])
+        return `${table} AS (SELECT * FROM read_parquet('${paths[table].replaceAll("'", "''")}'))`
+      const files = await listFiles(table, signal)
+      const selected = selectFiles(files, params, routePartitionRange)
+      const urls = (selected.length ? selected : files.slice(0, 1)).map((file) => bucket + file)
+      return `${table} AS (${source(table, urls, params)}${selected.length ? '' : ' LIMIT 0'})`
+    }),
+  )
   return `WITH ${sources.join(',')} SELECT to_json(result)::VARCHAR AS payload FROM (${sql}) result`
 }

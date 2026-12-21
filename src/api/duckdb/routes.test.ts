@@ -17,17 +17,24 @@ describe('Stride list queries', () => {
 
   it('accepts the operator picker limit for a single date', () => {
     const params = new URLSearchParams('date_from=2026-12-15&date_to=2026-12-15&limit=100000')
-    expect(gtfs['/gtfs_agencies/list'](params).values).toEqual(['2026-12-15', '2026-12-15', 100000, 0])
+    expect(gtfs['/gtfs_agencies/list'](params).values).toEqual([
+      '2026-12-15',
+      '2026-12-15',
+      100000,
+      0,
+    ])
   })
 
   it('binds related filters and applies a stable sort', () => {
-    const { sql, values } = gtfs['/gtfs_rides/list'](new URLSearchParams({
-      gtfs_route__line_refs: '1,2',
-      journey_ref_prefix: "x' OR TRUE",
-      order_by: 'start_time desc',
-      limit: '5',
-      offset: '1',
-    }))
+    const { sql, values } = gtfs['/gtfs_rides/list'](
+      new URLSearchParams({
+        gtfs_route__line_refs: '1,2',
+        journey_ref_prefix: "x' OR TRUE",
+        order_by: 'start_time desc',
+        limit: '5',
+        offset: '1',
+      }),
+    )
     expect(sql).not.toContain("x' OR TRUE")
     expect(sql).toContain('gtfs_route.line_ref in (?,?)')
     expect(sql).toContain('gtfs_ride."start_time" desc nulls first, gtfs_ride.id desc')
@@ -35,14 +42,17 @@ describe('Stride list queries', () => {
   })
 
   it('counts all matching rides without pagination', () => {
-    const { sql, values } = siri['/siri_rides/list'](new URLSearchParams('get_count=true&vehicle_refs=4,5&limit=1'))
+    const { sql, values } = siri['/siri_rides/list'](
+      new URLSearchParams('get_count=true&vehicle_refs=4,5&limit=1'),
+    )
     expect(sql).toContain('count(*)')
     expect(sql).not.toContain('limit')
     expect(values).toEqual(['4', '5'])
   })
 
   it.each(['limit=15001', 'offset=-1', 'order_by=id desc,random()', 'order_by=unknown'])(
-    'rejects invalid parameters %s', input => {
+    'rejects invalid parameters %s',
+    (input) => {
       expect(() => siri['/siri_routes/list'](new URLSearchParams(input))).toThrow(RangeError)
     },
   )
@@ -51,10 +61,18 @@ describe('Stride list queries', () => {
 describe('Stride route contracts', () => {
   const routes = { ...gtfs, ...siri }
   const resources = [
-    'gtfs_route', 'gtfs_stop', 'gtfs_ride', 'gtfs_ride_stop',
-    'siri_route', 'siri_stop', 'siri_snapshot', 'siri_ride', 'siri_ride_stop', 'siri_vehicle_location',
+    'gtfs_route',
+    'gtfs_stop',
+    'gtfs_ride',
+    'gtfs_ride_stop',
+    'siri_route',
+    'siri_stop',
+    'siri_snapshot',
+    'siri_ride',
+    'siri_ride_stop',
+    'siri_vehicle_location',
   ]
-  it.each(resources)('binds the requested %s ID and requires it', table => {
+  it.each(resources)('binds the requested %s ID and requires it', (table) => {
     const get = routes['/' + table + 's/get']
     const { sql, values } = get(new URLSearchParams({ id: 'ride-3' }))
     expect(sql).toContain('from ' + table + ' where id = ?')
@@ -62,7 +80,7 @@ describe('Stride route contracts', () => {
     expect(() => get(new URLSearchParams())).toThrow(RangeError)
   })
 
-  it.each(resources)('returns the first page of %s records by default', table => {
+  it.each(resources)('returns the first page of %s records by default', (table) => {
     const list = routes['/' + table + 's/list']
     const { sql, values } = list(new URLSearchParams())
     expect(sql).toContain('from ' + table + ' ')
@@ -71,7 +89,9 @@ describe('Stride route contracts', () => {
   })
 
   it('selects distinct agencies within the date range', () => {
-    const { sql, values } = gtfs['/gtfs_agencies/list'](new URLSearchParams('date_from=2026-12-12&date_to=2026-12-14'))
+    const { sql, values } = gtfs['/gtfs_agencies/list'](
+      new URLSearchParams('date_from=2026-12-12&date_to=2026-12-14'),
+    )
     expect(sql).toContain('select distinct date, operator_ref, agency_name from gtfs_route')
     expect(values).toEqual(['2026-12-12', '2026-12-14', 100, 0])
   })

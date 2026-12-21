@@ -4,8 +4,8 @@ import { duckdbFetch } from './client'
 
 vi.mock('src/pages/components/SqlTerminal/duckdb', () => ({ connect: vi.fn() }))
 vi.mock('./query', async (importOriginal) => ({
-  ...await importOriginal<typeof import('./query')>(),
-  withSources: async (sql: string) => sql,
+  ...(await importOriginal<typeof import('./query')>()),
+  withSources: (sql: string) => Promise.resolve(sql),
 }))
 
 it('cancels queued and active requests and runs the next query on a fresh worker', async () => {
@@ -14,12 +14,18 @@ it('cancels queued and active requests and runs the next query on a fresh worker
   const terminate = vi.fn().mockResolvedValue(undefined)
   const prepared = vi.fn().mockImplementation(() => new Promise(() => {}))
   const replacement = vi.fn().mockResolvedValue({
-    send: async () => [[{ payload: '{"id":"new"}' }]],
-    close: async () => {},
+    send: () => Promise.resolve([[{ payload: '{"id":"new"}' }]]),
+    close: () => Promise.resolve(),
   })
   vi.mocked(connect)
-    .mockResolvedValueOnce({ query: vi.fn(), prepare: prepared, bindings: { terminate } } as unknown as Awaited<ReturnType<typeof connect>>)
-    .mockResolvedValueOnce({ query: vi.fn(), prepare: replacement } as unknown as Awaited<ReturnType<typeof connect>>)
+    .mockResolvedValueOnce({
+      query: vi.fn(),
+      prepare: prepared,
+      bindings: { terminate },
+    } as unknown as Awaited<ReturnType<typeof connect>>)
+    .mockResolvedValueOnce({ query: vi.fn(), prepare: replacement } as unknown as Awaited<
+      ReturnType<typeof connect>
+    >)
 
   const activeRequest = duckdbFetch('/gtfs_stops/get?id=active', { signal: active.signal })
   const activeResult = expect(activeRequest).rejects.toMatchObject({ name: 'AbortError' })
