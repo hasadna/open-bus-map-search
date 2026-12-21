@@ -133,17 +133,17 @@ export default function SqlTerminal({ onClose }: Readonly<{ onClose: () => void 
   useEffect(() => {
     let active = true
     getConnection()
-      .then(async () => {
+      .then(() => {
         if (!active) return
-        const loaded = await getCompletionCandidates().catch(() => undefined)
-        if (!active) return
-        if (loaded) setCandidates(loaded)
         setReady(true)
         print({ kind: 'info', text: t('sqlTerminal.ready', { view: VEHICLE_LOCATIONS_VIEW }) })
       })
       .catch((error: unknown) => {
         if (active) print({ kind: 'error', text: String(error) })
       })
+    getCompletionCandidates()
+      .then((loaded) => active && setCandidates(loaded))
+      .catch(() => {})
     return () => {
       active = false
     }

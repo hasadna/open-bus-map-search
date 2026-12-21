@@ -334,7 +334,7 @@ describe('StrideLiteStatusPage', () => {
     client.setQueryData(['gtfs_routes', '2026-09-10'], [{ id: 1 }])
 
     renderPage(client)
-    fireEvent.change(screen.getByRole('combobox', { name: 'API backend' }), { target: { value: 'postgres' } })
+    fireEvent.click(screen.getByRole('button', { name: 'API backend: ClickHouse' }))
 
     expect(client.getQueryData(['gtfs_routes', '2026-09-10'])).toBeUndefined()
   })

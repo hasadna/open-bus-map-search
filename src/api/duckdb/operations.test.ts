@@ -77,4 +77,3 @@ describe('DuckDB operations', () => {
     expect(run(path, recorded + '&lat_min=31')).toEqual([])
   })
 })
-

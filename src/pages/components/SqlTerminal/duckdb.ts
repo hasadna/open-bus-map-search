@@ -47,16 +47,17 @@ export function getConnection() {
 
 export async function runQuery(sql: string): Promise<QueryResult> {
   const conn = await getConnection()
-  const reader = await conn.send(sql, true)
+  const reader = await conn.send(sql)
   const result: QueryResult = { columns: [], rows: [], totalRows: 0 }
   for await (const batch of reader) {
     const fields = batch.schema.fields
     result.columns = fields.map((field) => field.name)
-    result.totalRows += batch.numRows
-    const count = Math.min(batch.numRows, MAX_DISPLAYED_ROWS - result.rows.length)
-    for (let index = 0; index < count; index++) {
-      const values = batch.get(index)!.toArray() as unknown[]
-      result.rows.push(values.map((value, i) => formatCell(value, String(fields[i].type))))
+    for (const row of batch) {
+      result.totalRows++
+      if (result.rows.length < MAX_DISPLAYED_ROWS) {
+        const values = row.toArray() as unknown[]
+        result.rows.push(values.map((value, i) => formatCell(value, String(fields[i].type))))
+      }
     }
   }
   return result
@@ -74,11 +75,11 @@ async function column(sql: string) {
 }
 
 export async function getCompletionCandidates(): Promise<CompletionCandidates> {
-  const columns = await column(
-    `SELECT column_name AS name FROM (DESCRIBE ${VEHICLE_LOCATIONS_VIEW})`,
-  )
-  const functions = await column(
-    "SELECT DISTINCT function_name AS name FROM duckdb_functions() WHERE regexp_matches(function_name, '^[a-z][a-z0-9_]*$')",
-  )
+  const [columns, functions] = await Promise.all([
+    column(`SELECT column_name AS name FROM (DESCRIBE ${VEHICLE_LOCATIONS_VIEW})`),
+    column(
+      "SELECT DISTINCT function_name AS name FROM duckdb_functions() WHERE regexp_matches(function_name, '^[a-z][a-z0-9_]*$')",
+    ),
+  ])
   return { columns, functions }
 }
