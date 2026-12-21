@@ -66,12 +66,10 @@ test.describe('Single line page tests', () => {
       window.dispatchEvent(new StorageEvent('storage', { key: 'strideLiteApiBasePath' }))
     })
 
-    const routesResponse = page.waitForResponse(/\/alternate-stride\/gtfs_routes\/list\?/, { timeout: 10000 })
-    await page
-      .locator('select')
-      .filter({ has: page.getByRole('option', { name: 'ClickHouse' }) })
-      .selectOption('clickhouse')
-    await routesResponse
+    await Promise.all([
+      page.waitForResponse(/\/alternate-stride\/gtfs_routes\/list\?/, { timeout: 10000 }),
+      page.getByRole('button', { name: /PostgreSQL$/ }).click(),
+    ])
     await expect(page.locator(BUS_MARKER_SELECTOR)).toHaveCount(0)
     await expect(page.locator('#start-time-select')).toHaveValue('')
   })

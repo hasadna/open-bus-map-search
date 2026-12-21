@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises'
 import babel from '@rolldown/plugin-babel'
 import react, { reactCompilerPreset } from '@vitejs/plugin-react'
 import { loadEnv } from 'vite'
@@ -18,17 +17,6 @@ export default defineConfig(({ mode }) => {
   return {
     base: env?.VITE_BASE_PATH || '/',
     plugins: [
-      {
-        name: 'skip-duckdb-worker-sourcemap',
-        apply: 'serve',
-        enforce: 'pre',
-        async load(id) {
-          const file = id.replace(/\?v=\w+$/, '')
-          if (!file.endsWith('/@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js')) return
-          const worker = await readFile(file, 'utf8')
-          return worker.replace('//# sourceMappingURL=duckdb-browser-eh.worker.js.map', '')
-        },
-      },
       react(),
       babel({
         presets: [reactCompilerPreset()],
