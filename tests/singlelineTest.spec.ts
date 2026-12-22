@@ -160,66 +160,149 @@ test.describe('Single line page tests', () => {
     })
   })
 
-  test('reviews partial-route candidates from the exact planned ride and archived GPS', async ({
-    page,
-  }) => {
-    // Entirely synthetic GPS/plan for the selected ride; the remaining selector
-    // endpoints continue to use the recorded HAR. Do not assert a contractual violation.
-    const rideId = 999001
-    const start = Date.parse('2024-02-12T02:30:00Z')
-    const minute = 60_000
-    const time = (index: number) => new Date(start + index * minute).toISOString()
-    const plan = Array.from({ length: 8 }, (_, index) => ({
-      gtfs_ride_id: rideId,
-      gtfs_ride__gtfs_route_id: 4339841,
-      gtfs_ride__start_time: time(0),
-      gtfs_ride__end_time: time(7),
-      stop_sequence: index + 1,
-      gtfs_stop__name: `תחנה ${index + 1}`,
-      gtfs_stop__lat: 32.05 + index * 0.004,
-      gtfs_stop__lon: 34.81,
-      arrival_time: time(index),
-      departure_time: time(index),
-    }))
-    await page.route(/gtfs_ride_stops\/list/, async (route) => {
-      const url = new URL(route.request().url())
-      if (url.searchParams.get('gtfs_ride_ids') === String(rideId)) {
-        await route.fulfill({ json: plan })
-      } else {
-        await route.fallback()
-      }
-    })
-    await page.route(/siri_vehicle_locations\/list/, async (route) => {
-      await route.fulfill({
-        json: [2, 3, 4, 5].map((index) => ({
-          id: 100 + index,
-          recorded_at_time: time(index),
-          lat: 32.05 + index * 0.004,
-          lon: 34.81,
-          velocity: 30,
-          siri_route__line_ref: 28099,
-          siri_route__operator_ref: 97,
-          siri_ride__id: 62029001,
-          siri_ride__scheduled_start_time: time(0),
-          siri_ride__vehicle_ref: '7489226',
-          siri_ride__gtfs_ride_id: rideId,
-          siri_ride__first_vehicle_location_id: 102,
-          siri_ride__last_vehicle_location_id: 105,
-        })),
+  for (const scenario of ['healthy', 'degraded'] as const) {
+    test(`reviews partial-route candidates from the exact planned ride, GPS and ${scenario} snapshot context`, async ({
+      page,
+    }) => {
+      // Entirely synthetic GPS/plan/context for the selected ride; the remaining
+      // selector endpoints continue to use the recorded HAR. Do not assert a violation.
+      const rideId = 999001
+      const siriRideId = 62029001
+      const operatorRef = 97
+      const lineRef = 28099
+      const start = Date.parse('2024-02-12T02:30:00Z')
+      const minute = 60_000
+      const time = (index: number) => new Date(start + index * minute).toISOString()
+      const plan = Array.from({ length: 8 }, (_, index) => ({
+        gtfs_ride_id: rideId,
+        gtfs_ride__gtfs_route_id: 4339841,
+        gtfs_ride__start_time: time(0),
+        gtfs_ride__end_time: time(7),
+        stop_sequence: index + 1,
+        gtfs_stop__name: `תחנה ${index + 1}`,
+        gtfs_stop__lat: 32.05 + index * 0.004,
+        gtfs_stop__lon: 34.81,
+        arrival_time: time(index),
+        departure_time: time(index),
+      }))
+      const peerQueries: number[] = []
+      const snapshotQueries: string[] = []
+      await page.route(/gtfs_ride_stops\/list/, async (route) => {
+        const url = new URL(route.request().url())
+        if (url.searchParams.get('gtfs_ride_ids') === String(rideId)) {
+          await route.fulfill({ json: plan })
+        } else {
+          await route.fallback()
+        }
       })
+      // Routes run newest-first: handle the exact ride and context queries
+      // separately, falling back to the existing HAR for unrelated requests.
+      await page.route(/siri_vehicle_locations\/list/, async (route) => {
+        const params = new URL(route.request().url()).searchParams
+        if (params.get('siri_rides__ids') === String(siriRideId)) {
+          await route.fulfill({
+            json: [2, 3, 4, 5].map((index) => ({
+              id: 100 + index,
+              recorded_at_time: time(index),
+              lat: 32.05 + index * 0.004,
+              lon: 34.81,
+              velocity: 30,
+              siri_route__line_ref: lineRef,
+              siri_route__operator_ref: operatorRef,
+              siri_ride__id: siriRideId,
+              siri_ride__scheduled_start_time: time(0),
+              siri_ride__vehicle_ref: '7489226',
+              siri_ride__gtfs_ride_id: rideId,
+              siri_ride__first_vehicle_location_id: 102,
+              siri_ride__last_vehicle_location_id: 105,
+            })),
+          })
+          return
+        }
+        const from = Date.parse(params.get('recorded_at_time_from') ?? '')
+        const to = Date.parse(params.get('recorded_at_time_to') ?? '')
+        if (
+          params.get('siri_routes__operator_ref') !== String(operatorRef) ||
+          params.get('limit') !== '3000' ||
+          !Number.isFinite(from) ||
+          to - from !== 5 * minute - 1 ||
+          ![
+            'lat__greater_or_equal',
+            'lat__lower_or_equal',
+            'lon__greater_or_equal',
+            'lon__lower_or_equal',
+          ].every((param) => params.has(param))
+        ) {
+          await route.fallback()
+          return
+        }
+        peerQueries.push(from)
+        // Two different moving vehicles/assignments, one on the selected
+        // line and one on another line operated by the same operator.
+        await route.fulfill({
+          json: Array.from({ length: 5 }, (_, i) =>
+            [0, 1].map((j) => ({
+              id: 1000 + i * 2 + j,
+              recorded_at_time: new Date(from + i * minute).toISOString(),
+              lat: 32.058 + (i % 2) * 0.001,
+              lon: 34.81,
+              siri_route__line_ref: lineRef + j,
+              siri_route__operator_ref: operatorRef,
+              siri_ride__id: siriRideId + j + 100,
+              siri_ride__vehicle_ref: String(9991000 + j),
+              siri_ride__gtfs_ride_id: rideId + j + 100,
+            })),
+          ).flat(),
+        })
+      })
+      await page.route(/siri_snapshots\/list/, async (route) => {
+        const params = new URL(route.request().url()).searchParams
+        const prefix = params.get('snapshot_id_prefix')
+        if (prefix !== '2024/02/12/02' || params.get('limit') !== '100') {
+          await route.fallback()
+          return
+        }
+        snapshotQueries.push(prefix)
+        await route.fulfill({
+          json: Array.from({ length: 60 }, (_, i) => ({
+            id: i + 1,
+            snapshot_id: `${prefix}/${String(i).padStart(2, '0')}`,
+            etl_status: 'loaded',
+            // Degrade the first missing start bucket only; the local peers
+            // remain healthy, and the end boundary's context still passes.
+            num_successful_parse_vehicle_locations:
+              scenario === 'degraded' && i >= 25 && i < 30 ? 100 : 1000,
+          })),
+        })
+      })
+
+      await selectOperator(page)
+      await fillLineNumber(page)
+      await selectRoute(page)
+      await selectStartTime(page)
+
+      if (scenario === 'healthy') {
+        await expect(page.getByText('חשד להתחלת נסיעה באמצע המסלול — דורש בדיקה')).toBeVisible()
+        await expect(page.getByText(/ארכיון דיווחים ארצי: כל 4 מקטעי הזמן עברו/)).toBeVisible()
+      } else {
+        await expect(
+          page.getByText('חשד להתחלה באמצע המסלול — בדיקת GPS לא חד-משמעית'),
+        ).toBeVisible()
+        await expect(page.getByText('חשד להתחלת נסיעה באמצע המסלול — דורש בדיקה')).toHaveCount(0)
+        await expect(page.getByText(/ארכיון דיווחים ארצי: ייתכן אובדן נתונים רוחבי/)).toBeVisible()
+      }
+      await expect(page.getByText('חשד לקיצור מסלול — דורש בדיקה')).toBeVisible()
+      await expect(
+        page.getByText(/רכבים עצמאיים של אותו מפעיל באזור דיווחו על תנועה בכל 4/),
+      ).toBeVisible()
+      await expect(page.getByText(/ארכיון דיווחים ארצי: כל 3 מקטעי הזמן עברו/)).toBeVisible()
+      await expect(page.getByText(/זו אינה קביעה של הפרה/)).toBeVisible()
+      await expect(page.getByText(/דווח בקרבת תחנה 3/)).toBeVisible()
+      await expect(page.getByText(/דווח בקרבת תחנה 6/)).toBeVisible()
+      expect(peerQueries).toHaveLength(7)
+      expect(snapshotQueries).toEqual(['2024/02/12/02'])
     })
-
-    await selectOperator(page)
-    await fillLineNumber(page)
-    await selectRoute(page)
-    await selectStartTime(page)
-
-    await expect(page.getByText('חשד להתחלת נסיעה באמצע המסלול — דורש בדיקה')).toBeVisible()
-    await expect(page.getByText('חשד לקיצור מסלול — דורש בדיקה')).toBeVisible()
-    await expect(page.getByText(/זו אינה קביעה של הפרה/)).toBeVisible()
-    await expect(page.getByText(/דווח בקרבת תחנה 3/)).toBeVisible()
-    await expect(page.getByText(/דווח בקרבת תחנה 6/)).toBeVisible()
-  })
+  }
 
   test('should show error or no options for invalid line number', async ({ page }) => {
     await selectOperator(page)
