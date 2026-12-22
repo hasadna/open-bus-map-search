@@ -34,6 +34,7 @@ const MENU_GROUPS = [
       '/single-line-map',
       '/station-stops',
       '/gaps',
+      '/partial-route-results',
       '/gaps_patterns',
       '/operator',
       '/vehicle',

@@ -34,6 +34,7 @@ import { MainRoute } from './MainRoute'
 const HomePage = lazy(() => import('../pages/homepage/HomePage'))
 const StationStopsPage = lazy(() => import('../pages/stationStops'))
 const GapsPage = lazy(() => import('../pages/gaps'))
+const PartialRouteResultsPage = lazy(() => import('../pages/partialRouteResults'))
 const TimeBasedMapPage = lazy(() => import('../pages/timeBasedMap'))
 const SingleLineMapPage = lazy(() => import('../pages/singleLineMap'))
 const VehiclePage = lazy(() => import('../pages/vehicle'))
@@ -70,6 +71,13 @@ export const PAGES = [
     searchParamsRequired: true,
     icon: <NoTransferTwoTone />,
     element: <GapsPage />,
+  },
+  {
+    label: 'partial_results_title',
+    path: '/partial-route-results',
+    searchParamsRequired: true,
+    icon: <QueryStatsTwoTone />,
+    element: <PartialRouteResultsPage />,
   },
   {
     label: 'gaps_patterns_page_title',
