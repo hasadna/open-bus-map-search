@@ -170,10 +170,25 @@ function ResultTable({ result, scope }: { result: ScanResults; scope: ScanScope 
                                   ),
                                 })}
                                 <br />
-                                {t(`partial_route_peer_${boundary.evidence.status}`, {
-                                  covered: boundary.evidence.supportedBuckets,
-                                  total: boundary.evidence.totalBuckets,
-                                })}
+                                {t(
+                                  `partial_route_peer_${boundary.evidence.peerStatus ?? boundary.evidence.status}`,
+                                  {
+                                    covered: boundary.evidence.supportedBuckets,
+                                    total: boundary.evidence.totalBuckets,
+                                  },
+                                )}
+                                {boundary.evidence.snapshotHealth && (
+                                  <>
+                                    <br />
+                                    {t(
+                                      `partial_route_snapshot_${boundary.evidence.snapshotHealth.status}`,
+                                      {
+                                        covered: boundary.evidence.snapshotHealth.healthyBuckets,
+                                        total: boundary.evidence.snapshotHealth.totalBuckets,
+                                      },
+                                    )}
+                                  </>
+                                )}
                               </div>,
                             ]
                           : []

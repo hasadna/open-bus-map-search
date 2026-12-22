@@ -1,17 +1,25 @@
-import type { SiriVehicleLocationWithRelatedPydanticModel } from '@hasadna/open-bus-api-client'
+import type {
+  SiriSnapshotPydanticModel,
+  SiriVehicleLocationWithRelatedPydanticModel,
+} from '@hasadna/open-bus-api-client'
 import type { PositionGroup } from 'src/pages/components/map-related/map-types'
 import type { PartialRouteCandidate } from './partialRouteDetection'
 import {
   boundedPeerFetcher,
   evaluatePeerContext,
+  evaluateSnapshotHealth,
   PEER_LIMIT,
   peerRequest,
   peerScope,
   screenPeerContext,
+  SNAPSHOT_LIMIT,
+  snapshotHourKeys,
 } from './partialRoutePeerContext'
 
-const { api } = vi.hoisted(() => ({ api: vi.fn() }))
-vi.mock('src/api/apiConfig', () => ({ SIRI_API: { siriVehicleLocationsListGet: api } }))
+const { api, snapshotApi } = vi.hoisted(() => ({ api: vi.fn(), snapshotApi: vi.fn() }))
+vi.mock('src/api/apiConfig', () => ({
+  SIRI_API: { siriVehicleLocationsListGet: api, siriSnapshotsListGet: snapshotApi },
+}))
 const t = Date.parse('2026-05-01T08:00:00Z')
 const minute = 60_000
 const stop = (i: number) => ({
@@ -61,7 +69,18 @@ const rowsFor = (indexes: number[]): SiriVehicleLocationWithRelatedPydanticModel
   )
 const healthy = () => rowsFor(scope.buckets.map((_, index) => index))
 
-beforeEach(() => api.mockReset())
+const snapshots = (hour: string): SiriSnapshotPydanticModel[] =>
+  Array.from({ length: 60 }, (_, i) => ({
+    id: i + 1,
+    snapshotId: hour + '/' + String(i).padStart(2, '0'),
+    etlStatus: 'loaded',
+    numSuccessfulParseVehicleLocations: 1000,
+  }))
+const healthyHours = () => new Map(snapshotHourKeys(scope).map((hour) => [hour, snapshots(hour)]))
+beforeEach(() => {
+  api.mockReset()
+  snapshotApi.mockReset()
+})
 
 describe('partial route independent peer check', () => {
   it('bounds time, local geography, operator and records; does not filter to target line only', () => {
@@ -143,7 +162,15 @@ describe('partial route independent peer check', () => {
     const signal = new AbortController().signal
     const raw = { status: 'review' as const, start: candidate, end: null }
     expect(
-      await screenPeerContext(group, raw, () => Promise.reject(new Error('network')), signal),
+      await screenPeerContext(
+        group,
+        raw,
+        {
+          peers: () => Promise.reject(new Error('network')),
+          snapshots: (hour) => Promise.resolve(snapshots(hour)),
+        },
+        signal,
+      ),
     ).toMatchObject({
       status: 'insufficient',
       reason: 'peer-context',
@@ -153,14 +180,17 @@ describe('partial route independent peer check', () => {
       await screenPeerContext(
         group,
         raw,
-        (req) =>
-          Promise.resolve(
-            healthy().filter(
-              (row) =>
-                row.recordedAtTime! >= req.recordedAtTimeFrom! &&
-                row.recordedAtTime! <= req.recordedAtTimeTo!,
+        {
+          peers: (req) =>
+            Promise.resolve(
+              healthy().filter(
+                (row) =>
+                  row.recordedAtTime! >= req.recordedAtTimeFrom! &&
+                  row.recordedAtTime! <= req.recordedAtTimeTo!,
+              ),
             ),
-          ),
+          snapshots: (hour) => Promise.resolve(snapshots(hour)),
+        },
         signal,
       ),
     ).toMatchObject({
@@ -169,14 +199,100 @@ describe('partial route independent peer check', () => {
       context: { start: { evidence: { status: 'supported' } } },
     })
   })
+  it('requires four loaded positive distinct minutes relative to hourly median in every bucket', () => {
+    expect(evaluateSnapshotHealth(scope, healthyHours())).toMatchObject({
+      status: 'supported',
+      healthyBuckets: scope.buckets.length,
+    })
+    const target = scope.buckets[1]
+    const minutePrefix = new Date(target.start).toISOString().slice(0, 13).replace(/[-T]/g, '/')
+    const targetMinute = new Date(target.start).getUTCMinutes()
+    const degraded = healthyHours()
+    degraded.set(
+      minutePrefix,
+      snapshots(minutePrefix).map((row, i) =>
+        i >= targetMinute && i < targetMinute + 5
+          ? { ...row, numSuccessfulParseVehicleLocations: 100 }
+          : row,
+      ),
+    )
+    expect(evaluateSnapshotHealth(scope, degraded).status).toBe('possible_widespread_gap')
+    degraded.set(
+      minutePrefix,
+      snapshots(minutePrefix).map((row, i) =>
+        i >= targetMinute && i < targetMinute + 2 ? { ...row, etlStatus: 'error' } : row,
+      ),
+    )
+    expect(evaluateSnapshotHealth(scope, degraded).status).toBe('possible_widespread_gap')
+    degraded.set(
+      minutePrefix,
+      Array.from({ length: SNAPSHOT_LIMIT }, () => snapshots(minutePrefix)[0]),
+    )
+    expect(evaluateSnapshotHealth(scope, degraded)).toMatchObject({
+      status: 'insufficient',
+      unavailable: true,
+    })
+    expect(evaluateSnapshotHealth(scope, new Map()).status).toBe('insufficient')
+  })
+  it('downgrades a peer-supported candidate when national snapshots are degraded or unavailable', async () => {
+    const raw = { status: 'review' as const, start: candidate, end: null }
+    const signal = new AbortController().signal
+    const peerRows = { peers: () => Promise.resolve(healthy()) }
+    const missingHour = await screenPeerContext(
+      group,
+      raw,
+      { ...peerRows, snapshots: () => Promise.resolve(undefined) },
+      signal,
+    )
+    expect(missingHour).toMatchObject({
+      status: 'insufficient',
+      reason: 'peer-context',
+      context: {
+        start: { evidence: { peerStatus: 'supported', snapshotHealth: { unavailable: true } } },
+      },
+    })
+    const degraded = await screenPeerContext(
+      group,
+      raw,
+      {
+        ...peerRows,
+        snapshots: (hour) =>
+          Promise.resolve(
+            snapshots(hour).map((row) => ({ ...row, numSuccessfulParseVehicleLocations: 0 })),
+          ),
+      },
+      signal,
+    )
+    expect(degraded).toMatchObject({
+      status: 'insufficient',
+      reason: 'peer-context',
+      context: {
+        start: { evidence: { status: 'possible_widespread_gap', peerStatus: 'supported' } },
+      },
+    })
+  })
+  it('shares hourly snapshot cache and budget across all boundary queries', async () => {
+    snapshotApi.mockImplementation(({ snapshotIdPrefix }: { snapshotIdPrefix: string }) =>
+      Promise.resolve(snapshots(snapshotIdPrefix)),
+    )
+    const signal = new AbortController().signal
+    const fetch = boundedPeerFetcher(signal, 1)
+    const hour = snapshotHourKeys(scope)[0]
+    await fetch.snapshots(hour)
+    await fetch.snapshots(hour)
+    expect(snapshotApi).toHaveBeenCalledTimes(1)
+    expect(await fetch.peers(peerRequest(scope))).toBeUndefined()
+    expect(api).not.toHaveBeenCalled()
+  })
   it('deduplicates requests, caps additional calls, and propagates cancellation', async () => {
     api.mockResolvedValue(healthy())
     const controller = new AbortController()
     const fetch = boundedPeerFetcher(controller.signal, 1)
     const request = peerRequest(scope)
-    await fetch(request)
-    await fetch(request)
-    expect(await fetch({ ...request, lonLowerOrEqual: 34 })).toBeUndefined()
+    await fetch.peers(request)
+    await fetch.peers(request)
+    expect(await fetch.peers({ ...request, lonLowerOrEqual: 34 })).toBeUndefined()
+    expect(await fetch.snapshots(snapshotHourKeys(scope)[0])).toBeUndefined()
     expect(api).toHaveBeenCalledTimes(1)
     controller.abort()
     await expect(

@@ -6,10 +6,14 @@ import { civilDate } from 'src/model/time/civilDate'
 import type { PositionGroup } from 'src/pages/components/map-related/map-types'
 import { PartialRoutePanel } from './PartialRoutePanel'
 
-const { stopsMock, peersMock } = vi.hoisted(() => ({ stopsMock: vi.fn(), peersMock: vi.fn() }))
+const { stopsMock, peersMock, snapshotsMock } = vi.hoisted(() => ({
+  stopsMock: vi.fn(),
+  peersMock: vi.fn(),
+  snapshotsMock: vi.fn(),
+}))
 vi.mock('src/api/apiConfig', () => ({
   GTFS_API: { gtfsRideStopsListGet: stopsMock },
-  SIRI_API: { siriVehicleLocationsListGet: peersMock },
+  SIRI_API: { siriVehicleLocationsListGet: peersMock, siriSnapshotsListGet: snapshotsMock },
 }))
 
 const start = Date.parse('2024-02-12T02:30:00Z')
@@ -69,6 +73,17 @@ const renderPanel = (
 }
 
 beforeEach(() => {
+  snapshotsMock.mockReset()
+  snapshotsMock.mockImplementation(({ snapshotIdPrefix }: { snapshotIdPrefix: string }) =>
+    Promise.resolve(
+      Array.from({ length: 60 }, (_, i) => ({
+        id: i + 1,
+        snapshotId: snapshotIdPrefix + '/' + String(i).padStart(2, '0'),
+        etlStatus: 'loaded',
+        numSuccessfulParseVehicleLocations: 1000,
+      })),
+    ),
+  )
   peersMock.mockReset()
   peersMock.mockImplementation(
     ({
@@ -105,6 +120,9 @@ describe('PartialRoutePanel', () => {
     expect(await screen.findByText(i18n.t('partial_route_start_candidate'))).toBeInTheDocument()
     expect(screen.getByText(i18n.t('partial_route_end_candidate'))).toBeInTheDocument()
     expect(screen.getByText(i18n.t('partial_route_description'))).toBeInTheDocument()
+    expect(
+      screen.getByText(i18n.t('partial_route_snapshot_supported', { total: 4 })),
+    ).toBeInTheDocument()
     expect(stopsMock).toHaveBeenCalledWith(
       expect.objectContaining({ gtfsRideIds: '10' }),
       expect.anything(),

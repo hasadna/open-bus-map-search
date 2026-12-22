@@ -17,7 +17,7 @@ import {
 } from 'src/pages/singleLineMap/partialRouteDetection'
 import {
   boundedPeerFetcher,
-  type FetchPeerRows,
+  type FetchContextRows,
   type PeerScreenResult,
   screenPeerContext,
 } from 'src/pages/singleLineMap/partialRoutePeerContext'
@@ -67,7 +67,7 @@ async function inspectRide(
   scope: ScanScope,
   signal: AbortSignal,
   now: number,
-  fetchPeers: FetchPeerRows,
+  fetchPeers: FetchContextRows,
 ): Promise<PeerScreenResult> {
   const { route, date, hour } = scope
   const scheduled = ride.scheduledStartTime?.getTime()
@@ -136,7 +136,7 @@ async function inspectRide(
 }
 
 /** Explicitly bounded SIRI assignment scan, NOT a census of planned rides or enforcement.
- * One ride-list request + max 2 requests per examined row + at most 12 cached peer queries, at most 2 in flight.
+ * One ride-list request + max 2 requests per examined row + at most 16 cached context queries (peer locations and hourly national snapshots), at most 2 in flight.
  * Unknown/error rows stay in the denominator of returned assignments, never treated as compliant.
  */
 export async function scanPartialRoutes(

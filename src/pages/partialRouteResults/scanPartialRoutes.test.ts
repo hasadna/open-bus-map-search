@@ -6,13 +6,18 @@ import type {
 import { civilDate } from 'src/model/time/civilDate'
 import { RIDE_SCAN_LIMIT, scanPartialRoutes, type ScanScope, scanWindow } from './scanPartialRoutes'
 
-const { rides, pings, stops } = vi.hoisted(() => ({
+const { rides, pings, stops, snapshots } = vi.hoisted(() => ({
   rides: vi.fn(),
   pings: vi.fn(),
   stops: vi.fn(),
+  snapshots: vi.fn(),
 }))
 vi.mock('src/api/apiConfig', () => ({
-  SIRI_API: { siriRidesListGet: rides, siriVehicleLocationsListGet: pings },
+  SIRI_API: {
+    siriRidesListGet: rides,
+    siriVehicleLocationsListGet: pings,
+    siriSnapshotsListGet: snapshots,
+  },
   GTFS_API: { gtfsRideStopsListGet: stops },
 }))
 export const scope: ScanScope = {
@@ -95,6 +100,17 @@ const peerRows = ({
   ).flat()
 }
 beforeEach(() => {
+  snapshots.mockReset()
+  snapshots.mockImplementation(({ snapshotIdPrefix }: { snapshotIdPrefix: string }) =>
+    Promise.resolve(
+      Array.from({ length: 60 }, (_, i) => ({
+        id: i + 1,
+        snapshotId: snapshotIdPrefix + '/' + String(i).padStart(2, '0'),
+        etlStatus: 'loaded',
+        numSuccessfulParseVehicleLocations: 1000,
+      })),
+    ),
+  )
   rides.mockReset()
   pings.mockReset()
   stops.mockReset()
@@ -168,7 +184,9 @@ describe('bounded route scan', () => {
     expect(rows[3].result).toEqual({ status: 'insufficient', reason: 'gps' })
     expect(stops).toHaveBeenCalledTimes(1)
     expect(pings.mock.calls.filter(([q]) => q.siriRidesIds).length).toBe(3)
-    expect(pings.mock.calls.filter(([q]) => !q.siriRidesIds).length).toBeLessThanOrEqual(12)
+    expect(
+      pings.mock.calls.filter(([q]) => !q.siriRidesIds).length + snapshots.mock.calls.length,
+    ).toBeLessThanOrEqual(16)
   })
   it('never checks more than 40 returned records and flags incomplete results', async () => {
     rides.mockResolvedValue(

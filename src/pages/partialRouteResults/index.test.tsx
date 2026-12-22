@@ -58,7 +58,17 @@ const results: ScanResults = {
         context: {
           start: {
             candidate: boundaryCandidate,
-            evidence: { status: 'supported', supportedBuckets: 3, totalBuckets: 3 },
+            evidence: {
+              status: 'supported',
+              supportedBuckets: 3,
+              totalBuckets: 3,
+              snapshotHealth: {
+                status: 'supported',
+                healthyBuckets: 3,
+                totalBuckets: 3,
+                unavailable: false,
+              },
+            },
           },
           end: null,
         },
@@ -117,6 +127,9 @@ describe('partial route results page', () => {
     expect(scan).not.toHaveBeenCalled()
     fireEvent.click(button)
     expect(await screen.findByText('12345')).toBeInTheDocument()
+    expect(
+      screen.getByText(i18n.t('partial_route_snapshot_supported', { total: 3 }), { exact: false }),
+    ).toBeInTheDocument()
     expect(screen.queryByText('98765')).not.toBeInTheDocument()
     expect(screen.getByText(i18n.t('partial_results_truncated', { limit: 40 }))).toBeInTheDocument()
     const link = screen.getByRole('link', { name: i18n.t('partial_results_open_slot') })
