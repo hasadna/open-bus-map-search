@@ -32,6 +32,18 @@ const route: BusRoute = {
   routeAlternative: '0',
   mkt: '100',
 }
+const boundaryCandidate = {
+  observedStop: {
+    sequence: 3,
+    name: 'Test stop',
+    loc: [32.1, 34.8] as [number, number],
+    time: 0,
+    departure: 0,
+  },
+  point: { loc: [32.1, 34.8] as [number, number], t: Date.parse('2026-05-01T06:01:00Z') },
+  unobservedCount: 2,
+  unobservedStops: [],
+}
 const results: ScanResults = {
   truncated: true,
   rows: [
@@ -42,16 +54,13 @@ const results: ScanResults = {
       time: '09:00',
       result: {
         status: 'review',
-        start: {
-          observedStop: {
-            sequence: 3,
-            name: 'Test stop',
-            loc: [32.1, 34.8],
-            time: 0,
-            departure: 0,
+        start: boundaryCandidate,
+        context: {
+          start: {
+            candidate: boundaryCandidate,
+            evidence: { status: 'supported', supportedBuckets: 3, totalBuckets: 3 },
           },
-          point: { loc: [32.1, 34.8], t: Date.parse('2026-05-01T06:01:00Z') },
-          unobservedCount: 2,
+          end: null,
         },
         end: null,
       },

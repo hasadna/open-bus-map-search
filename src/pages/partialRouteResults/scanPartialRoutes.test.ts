@@ -1,5 +1,6 @@
 import type {
   SiriRideWithRelatedPydanticModel,
+  SiriVehicleLocationsListGetRequest,
   SiriVehicleLocationWithRelatedPydanticModel,
 } from '@hasadna/open-bus-api-client'
 import { civilDate } from 'src/model/time/civilDate'
@@ -50,6 +51,8 @@ const raw = (n: number): SiriVehicleLocationWithRelatedPydanticModel[] =>
   [2, 3, 4, 5].map((i) => ({
     id: n * 100 + i,
     siriRideId: n,
+    siriRouteLineRef: 200,
+    siriRouteOperatorRef: 3,
     siriRideVehicleRef: String(n),
     siriRideGtfsRideId: n + 1000,
     siriRideScheduledStartTime: time(0),
@@ -71,12 +74,34 @@ const plan = (n: number) =>
     arrivalTime: time(i),
     departureTime: time(i),
   }))
+const peerRows = ({
+  recordedAtTimeFrom,
+  recordedAtTimeTo,
+}: {
+  recordedAtTimeFrom?: Date
+  recordedAtTimeTo?: Date
+}) => {
+  const start = recordedAtTimeFrom!.getTime()
+  return Array.from({ length: Math.ceil((recordedAtTimeTo!.getTime() - start) / 60_000) }, (_, i) =>
+    [200, 201].map((line, j) => ({
+      siriRideId: j + 100,
+      siriRideVehicleRef: String(j + 100),
+      siriRouteLineRef: line,
+      siriRouteOperatorRef: 3,
+      recordedAtTime: new Date(start + i * 60_000),
+      lat: 32.112 + (i % 2) * 0.001,
+      lon: 34.8,
+    })),
+  ).flat()
+}
 beforeEach(() => {
   rides.mockReset()
   pings.mockReset()
   stops.mockReset()
   rides.mockResolvedValue([ride(1)])
-  pings.mockImplementation(({ siriRidesIds }) => Promise.resolve(raw(Number(siriRidesIds))))
+  pings.mockImplementation((q: SiriVehicleLocationsListGetRequest) =>
+    Promise.resolve(q.siriRidesIds ? raw(Number(q.siriRidesIds)) : peerRows(q)),
+  )
   stops.mockImplementation(({ gtfsRideIds }) => Promise.resolve(plan(Number(gtfsRideIds) - 1000)))
 })
 
@@ -109,6 +134,13 @@ describe('bounded route scan', () => {
     })
     expect(progress).toHaveBeenLastCalledWith({ checked: 1, total: 1, truncated: false })
   })
+  it('keeps GPS outages uncertain instead of labeling them candidates', async () => {
+    pings.mockImplementation((q: SiriVehicleLocationsListGetRequest) =>
+      Promise.resolve(q.siriRidesIds ? raw(Number(q.siriRidesIds)) : []),
+    )
+    const { rows } = await scanPartialRoutes(scope, new AbortController().signal, vi.fn())
+    expect(rows[0].result).toMatchObject({ status: 'insufficient', reason: 'peer-context' })
+  })
   it('keeps unlinked, wrong-route, incomplete GPS, and failed retrieval separate', async () => {
     rides.mockResolvedValue([
       ride(1),
@@ -117,7 +149,9 @@ describe('bounded route scan', () => {
       ride(4),
       ride(5),
     ])
-    pings.mockImplementation(({ siriRidesIds }) => {
+    pings.mockImplementation((q: SiriVehicleLocationsListGetRequest) => {
+      if (!q.siriRidesIds) return Promise.resolve(peerRows(q))
+      const { siriRidesIds } = q
       const n = Number(siriRidesIds)
       if (n === 4) return Promise.resolve(raw(n).slice(1))
       if (n === 5) return Promise.reject(new Error('network'))
@@ -133,7 +167,8 @@ describe('bounded route scan', () => {
     ])
     expect(rows[3].result).toEqual({ status: 'insufficient', reason: 'gps' })
     expect(stops).toHaveBeenCalledTimes(1)
-    expect(pings).toHaveBeenCalledTimes(3)
+    expect(pings.mock.calls.filter(([q]) => q.siriRidesIds).length).toBe(3)
+    expect(pings.mock.calls.filter(([q]) => !q.siriRidesIds).length).toBeLessThanOrEqual(12)
   })
   it('never checks more than 40 returned records and flags incomplete results', async () => {
     rides.mockResolvedValue(
@@ -152,12 +187,12 @@ describe('bounded route scan', () => {
     let active = 0,
       max = 0
     rides.mockResolvedValue([ride(1), ride(2), ride(3), ride(4)])
-    pings.mockImplementation(async ({ siriRidesIds }) => {
+    pings.mockImplementation(async (q: SiriVehicleLocationsListGetRequest) => {
       active++
       max = Math.max(active, max)
       await new Promise((resolve) => setTimeout(resolve, 5))
       active--
-      return raw(Number(siriRidesIds))
+      return q.siriRidesIds ? raw(Number(q.siriRidesIds)) : peerRows(q)
     })
     const { rows } = await scanPartialRoutes(scope, new AbortController().signal, vi.fn())
     expect(max).toBe(2)

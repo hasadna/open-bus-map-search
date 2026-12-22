@@ -17,13 +17,20 @@ type Stop = {
   departure: number
 }
 type TimedPoint = { loc: [number, number]; t: number }
+export type PartialRouteCandidate = {
+  observedStop: Stop
+  unobservedCount: number
+  point: TimedPoint
+  unobservedStops: Stop[]
+}
+
 export type PartialRouteResult =
   | { status: 'insufficient'; reason: 'plan' | 'unfinished' | 'gps' | 'ambiguous' }
   | { status: 'endpoints-observed' }
   | {
       status: 'review'
-      start: { observedStop: Stop; unobservedCount: number; point: TimedPoint } | null
-      end: { observedStop: Stop; unobservedCount: number; point: TimedPoint } | null
+      start: PartialRouteCandidate | null
+      end: PartialRouteCandidate | null
     }
 
 const validId = (value: unknown): value is number =>
@@ -206,6 +213,7 @@ export function detectPartialRoute(
     return {
       observedStop: stops[index],
       unobservedCount: unobserved.length,
+      unobservedStops: unobserved,
       point: end === 'start' ? pings[0] : pings.at(-1)!,
     }
   }

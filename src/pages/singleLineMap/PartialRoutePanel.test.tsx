@@ -6,8 +6,11 @@ import { civilDate } from 'src/model/time/civilDate'
 import type { PositionGroup } from 'src/pages/components/map-related/map-types'
 import { PartialRoutePanel } from './PartialRoutePanel'
 
-const { stopsMock } = vi.hoisted(() => ({ stopsMock: vi.fn() }))
-vi.mock('src/api/apiConfig', () => ({ GTFS_API: { gtfsRideStopsListGet: stopsMock } }))
+const { stopsMock, peersMock } = vi.hoisted(() => ({ stopsMock: vi.fn(), peersMock: vi.fn() }))
+vi.mock('src/api/apiConfig', () => ({
+  GTFS_API: { gtfsRideStopsListGet: stopsMock },
+  SIRI_API: { siriVehicleLocationsListGet: peersMock },
+}))
 
 const start = Date.parse('2024-02-12T02:30:00Z')
 const time = (index: number) => new Date(start + index * 60_000)
@@ -36,6 +39,9 @@ const group: PositionGroup = {
     recordedAtTime: time(i).getTime(),
     point: {
       siriRideId: 1,
+      siriRideVehicleRef: 'target',
+      siriRouteLineRef: 200,
+      siriRouteOperatorRef: 3,
       siriRideGtfsRideId: 10,
       siriRideScheduledStartTime: time(0),
     },
@@ -63,6 +69,32 @@ const renderPanel = (
 }
 
 beforeEach(() => {
+  peersMock.mockReset()
+  peersMock.mockImplementation(
+    ({
+      recordedAtTimeFrom,
+      recordedAtTimeTo,
+    }: {
+      recordedAtTimeFrom: Date
+      recordedAtTimeTo: Date
+    }) => {
+      const start = recordedAtTimeFrom.getTime()
+      const rows = Array.from(
+        { length: Math.ceil((recordedAtTimeTo.getTime() - start) / 60_000) },
+        (_, i) =>
+          [200, 201].map((line, j) => ({
+            siriRideId: j + 2,
+            siriRideVehicleRef: String(j + 2),
+            siriRouteLineRef: line,
+            siriRouteOperatorRef: 3,
+            recordedAtTime: new Date(start + i * 60_000),
+            lat: 32.058 + (i % 2) * 0.001,
+            lon: 34.81,
+          })),
+      ).flat()
+      return Promise.resolve(rows)
+    },
+  )
   stopsMock.mockReset()
   stopsMock.mockResolvedValue(plan)
 })
@@ -81,6 +113,13 @@ describe('PartialRoutePanel', () => {
     expect(onFocusPing).toHaveBeenCalledWith(loc(5))
   })
 
+  it('downgrades both boundaries when local GPS controls are absent', async () => {
+    peersMock.mockResolvedValue([])
+    renderPanel()
+    expect(await screen.findByText(i18n.t('partial_route_start_uncertain'))).toBeInTheDocument()
+    expect(screen.getByText(i18n.t('partial_route_end_uncertain'))).toBeInTheDocument()
+    expect(screen.queryByText(i18n.t('partial_route_start_candidate'))).not.toBeInTheDocument()
+  })
   it('never queries the plan on an incomplete archive', () => {
     renderPanel([{ ...group, rideArchiveComplete: false }])
     expect(screen.getByText(i18n.t('partial_route_insufficient_gps'))).toBeInTheDocument()

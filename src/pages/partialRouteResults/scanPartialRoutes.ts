@@ -15,6 +15,12 @@ import {
   exactGtfsRideId,
   type PartialRouteResult,
 } from 'src/pages/singleLineMap/partialRouteDetection'
+import {
+  boundedPeerFetcher,
+  type FetchPeerRows,
+  type PeerScreenResult,
+  screenPeerContext,
+} from 'src/pages/singleLineMap/partialRoutePeerContext'
 
 export const RIDE_SCAN_LIMIT = 40
 const PING_LIMIT = 2000
@@ -28,7 +34,7 @@ export type ScanRow = {
   siriRideId?: number
   vehicleRef?: string
   time?: string
-  result: PartialRouteResult | { status: 'error' }
+  result: PeerScreenResult | { status: 'error' }
 }
 export type ScanProgress = { checked: number; total: number; truncated: boolean }
 export type ScanResults = { rows: ScanRow[]; truncated: boolean }
@@ -52,7 +58,7 @@ const requestSignal = (signal: AbortSignal) =>
 
 function unknown(
   reason: Extract<PartialRouteResult, { status: 'insufficient' }>['reason'],
-): PartialRouteResult {
+): Extract<PartialRouteResult, { status: 'insufficient' }> {
   return { status: 'insufficient', reason }
 }
 
@@ -61,7 +67,8 @@ async function inspectRide(
   scope: ScanScope,
   signal: AbortSignal,
   now: number,
-): Promise<PartialRouteResult> {
+  fetchPeers: FetchPeerRows,
+): Promise<PeerScreenResult> {
   const { route, date, hour } = scope
   const scheduled = ride.scheduledStartTime?.getTime()
   const window = scanWindow(date, hour)
@@ -125,11 +132,11 @@ async function inspectRide(
     )
   )
     return unknown('plan')
-  return detectPartialRoute(group, plan, now)
+  return screenPeerContext(group, detectPartialRoute(group, plan, now), fetchPeers, signal)
 }
 
 /** Explicitly bounded SIRI assignment scan, NOT a census of planned rides or enforcement.
- * One ride-list request + max 2 requests per examined row, at most 2 in flight.
+ * One ride-list request + max 2 requests per examined row + at most 12 cached peer queries, at most 2 in flight.
  * Unknown/error rows stay in the denominator of returned assignments, never treated as compliant.
  */
 export async function scanPartialRoutes(
@@ -154,6 +161,7 @@ export async function scanPartialRoutes(
   signal.throwIfAborted()
   const truncated = rides.length >= RIDE_SCAN_LIMIT
   const selected = rides.slice(0, RIDE_SCAN_LIMIT)
+  const fetchPeers = boundedPeerFetcher(signal)
   let next = 0
   let checked = 0
   const rows: ScanRow[] = Array.from({ length: selected.length })
@@ -165,7 +173,7 @@ export async function scanPartialRoutes(
       const ride = selected[index]
       let result: ScanRow['result']
       try {
-        result = await inspectRide(ride, scope, signal, now)
+        result = await inspectRide(ride, scope, signal, now, fetchPeers)
       } catch (error) {
         if (signal.aborted) throw error
         result = { status: 'error' }

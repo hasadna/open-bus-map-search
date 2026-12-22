@@ -70,8 +70,11 @@ function ResultTable({ result, scope }: { result: ScanResults; scope: ScanScope 
         row.time,
         row.vehicleRef,
         row.siriRideId,
-        ...(row.result.status === 'review'
-          ? [row.result.start?.observedStop.name, row.result.end?.observedStop.name]
+        ...('context' in row.result
+          ? [
+              row.result.context.start?.candidate.observedStop.name,
+              row.result.context.end?.candidate.observedStop.name,
+            ]
           : []),
       ].some((value) =>
         String(value ?? '')
@@ -147,18 +150,29 @@ function ResultTable({ result, scope }: { result: ScanResults; scope: ScanScope 
                         ? t('partial_route_endpoints_observed')
                         : t('partial_results_filter_review')
                 const candidateDetails =
-                  r.status === 'review'
+                  'context' in r
                     ? SIDES.flatMap((side) => {
-                        const c = r[side]
-                        return c
+                        const boundary = r.context[side]
+                        return boundary
                           ? [
                               <div key={side}>
-                                <strong>{t(`partial_route_${side}_candidate`)}</strong>
+                                <strong>
+                                  {boundary.evidence.status === 'supported'
+                                    ? t(`partial_route_${side}_candidate`)
+                                    : t(`partial_route_${side}_uncertain`)}
+                                </strong>
                                 <br />
                                 {t('partial_route_candidate_details', {
-                                  stop: c.observedStop.name,
-                                  count: c.unobservedCount,
-                                  time: toIsraelTimezone(c.point.t).format('HH:mm:ss'),
+                                  stop: boundary.candidate.observedStop.name,
+                                  count: boundary.candidate.unobservedCount,
+                                  time: toIsraelTimezone(boundary.candidate.point.t).format(
+                                    'HH:mm:ss',
+                                  ),
+                                })}
+                                <br />
+                                {t(`partial_route_peer_${boundary.evidence.status}`, {
+                                  covered: boundary.evidence.supportedBuckets,
+                                  total: boundary.evidence.totalBuckets,
                                 })}
                               </div>,
                             ]
@@ -176,7 +190,7 @@ function ResultTable({ result, scope }: { result: ScanResults; scope: ScanScope 
                     <TableCell>{status}</TableCell>
                     <TableCell>{candidateDetails}</TableCell>
                     <TableCell>
-                      {r.status === 'review' && row.time && (
+                      {'context' in r && row.time && (
                         <Button
                           component={Link}
                           to={`/single-line-map?${new URLSearchParams({ date: scope.date, operatorId: scope.route.operatorId, lineNumber: scope.route.lineNumber, routeKey: scope.route.key, rideTime: row.time })}`}

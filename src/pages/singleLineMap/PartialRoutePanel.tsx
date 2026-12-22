@@ -7,6 +7,11 @@ import { toIsraelTimezone } from 'src/dayjs'
 import type { CivilDate } from 'src/model/time/civilDate'
 import type { PositionGroup } from 'src/pages/components/map-related/map-types'
 import { detectPartialRoute, exactGtfsRideId } from './partialRouteDetection'
+import {
+  boundedPeerFetcher,
+  MAX_PEER_REQUESTS_PER_RIDE,
+  screenPeerContext,
+} from './partialRoutePeerContext'
 
 const STOP_LIMIT = 1000
 const SIDES = ['start', 'end'] as const
@@ -51,6 +56,38 @@ function RideReview({
       ),
   })
 
+  const plan =
+    data &&
+    data.length < STOP_LIMIT &&
+    data.every(
+      (row) =>
+        row.gtfsRideGtfsRouteId !== undefined &&
+        routeIds.includes(row.gtfsRideGtfsRouteId) &&
+        row.gtfsRideStartTime != null &&
+        // The upstream link may be a +/-5 minute heuristic. Only assess the
+        // linked trip when its scheduled departure also equals the SIRI one.
+        group.positions.every(
+          (position) =>
+            position.point?.siriRideScheduledStartTime != null &&
+            new Date(position.point.siriRideScheduledStartTime).getTime() ===
+              new Date(row.gtfsRideStartTime!).getTime(),
+        ),
+    )
+      ? data
+      : []
+  const rawResult = detectPartialRoute(group, plan, now)
+  const contextQuery = useQuery({
+    queryKey: ['partial-route-peer-context', group.positions[0]?.point?.siriRideId, rawResult],
+    enabled: matchingSelection && rawResult.status === 'review',
+    retry: false,
+    queryFn: ({ signal }) =>
+      screenPeerContext(
+        group,
+        rawResult,
+        boundedPeerFetcher(signal, MAX_PEER_REQUESTS_PER_RIDE),
+        signal,
+      ),
+  })
   let content
   if (!matchingSelection || rideId === undefined) {
     content = <Alert severity="info">{t('partial_route_insufficient_plan')}</Alert>
@@ -60,40 +97,27 @@ function RideReview({
     content = <Typography variant="body2">{t('partial_route_loading')}</Typography>
   } else if (isError || !data) {
     content = <Alert severity="warning">{t('partial_route_unavailable')}</Alert>
+  } else if (rawResult.status === 'review' && contextQuery.isPending) {
+    content = <Typography variant="body2">{t('partial_route_peer_loading')}</Typography>
+  } else if (rawResult.status === 'review' && !contextQuery.data) {
+    content = <Alert severity="info">{t('partial_route_insufficient_peer-context')}</Alert>
   } else {
-    const plan =
-      data.length < STOP_LIMIT &&
-      data.every(
-        (row) =>
-          row.gtfsRideGtfsRouteId !== undefined &&
-          routeIds.includes(row.gtfsRideGtfsRouteId) &&
-          row.gtfsRideStartTime != null &&
-          // The upstream link may be a +/-5 minute heuristic. Only assess the
-          // linked trip when its scheduled departure also equals the SIRI one.
-          group.positions.every(
-            (position) =>
-              position.point?.siriRideScheduledStartTime != null &&
-              new Date(position.point.siriRideScheduledStartTime).getTime() ===
-                new Date(row.gtfsRideStartTime!).getTime(),
-          ),
-      )
-        ? data
-        : []
-    const result = detectPartialRoute(group, plan, now)
-    if (result.status === 'insufficient') {
+    const result = rawResult.status === 'review' ? contextQuery.data! : rawResult
+    if (result.status === 'insufficient' && !('context' in result)) {
       content = <Alert severity="info">{t(`partial_route_insufficient_${result.reason}`)}</Alert>
     } else if (result.status === 'endpoints-observed') {
       content = <Alert severity="info">{t('partial_route_endpoints_observed')}</Alert>
-    } else {
+    } else if ('context' in result) {
       content = (
         <Stack spacing={1}>
           {SIDES.map((side) => {
-            const candidate = result[side]
-            if (!candidate) return null
+            const boundary = result.context[side]
+            if (!boundary) return null
+            const { candidate, evidence } = boundary
             return (
               <Alert
                 key={side}
-                severity="warning"
+                severity={evidence.status === 'supported' ? 'warning' : 'info'}
                 action={
                   onFocusPing && (
                     <Button
@@ -104,7 +128,17 @@ function RideReview({
                     </Button>
                   )
                 }>
-                <Typography variant="subtitle2">{t(`partial_route_${side}_candidate`)}</Typography>
+                <Typography variant="subtitle2">
+                  {evidence.status === 'supported'
+                    ? t(`partial_route_${side}_candidate`)
+                    : t(`partial_route_${side}_uncertain`)}
+                </Typography>
+                <Typography variant="body2">
+                  {t(`partial_route_peer_${evidence.status}`, {
+                    covered: evidence.supportedBuckets,
+                    total: evidence.totalBuckets,
+                  })}
+                </Typography>
                 {t('partial_route_candidate_details', {
                   stop: candidate.observedStop.name,
                   count: candidate.unobservedCount,
