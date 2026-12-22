@@ -16,8 +16,10 @@ import { findPositionByFixKey, type FocusTarget } from '../components/map-relate
 import { MapWithLocationsAndPath } from '../components/map-related/MapWithLocationsAndPath'
 import { NotFound } from '../components/NotFound'
 import { PageContainer } from '../components/PageContainer'
+import { parseStartTimeToken } from '../components/utils/startTimeUtils'
 import InfoYoutubeModal from '../components/YoutubeModal'
 import { GpsCoverageStrip } from './GpsCoverageStrip'
+import { PartialRoutePanel } from './PartialRoutePanel'
 
 // TEMP (issue #1674): the vehicle-number search moved from this page to /vehicle.
 // This notice redirects users still looking for it here. Remove once it has run its course.
@@ -245,6 +247,15 @@ const SingleLineMapPage = () => {
         showNavigationButtons
         focusTarget={focusTarget}
       />
+      {startTime && !locationsAreLoading && !optionsAreLoading && (
+        <PartialRoutePanel
+          positionGroups={positionGroups}
+          routeIds={routes?.find((route) => route.key === routeKey)?.routeIds ?? []}
+          date={date}
+          scheduledTime={parseStartTimeToken(startTime)?.scheduledTime ?? ''}
+          onFocusPing={focusLocation}
+        />
+      )}
       <GpsCoverageStrip positionGroups={positionGroups} onFocusPing={focusLocation} />
     </PageContainer>
   )

@@ -160,6 +160,67 @@ test.describe('Single line page tests', () => {
     })
   })
 
+  test('reviews partial-route candidates from the exact planned ride and archived GPS', async ({
+    page,
+  }) => {
+    // Entirely synthetic GPS/plan for the selected ride; the remaining selector
+    // endpoints continue to use the recorded HAR. Do not assert a contractual violation.
+    const rideId = 999001
+    const start = Date.parse('2024-02-12T02:30:00Z')
+    const minute = 60_000
+    const time = (index: number) => new Date(start + index * minute).toISOString()
+    const plan = Array.from({ length: 8 }, (_, index) => ({
+      gtfs_ride_id: rideId,
+      gtfs_ride__gtfs_route_id: 4339841,
+      gtfs_ride__start_time: time(0),
+      gtfs_ride__end_time: time(7),
+      stop_sequence: index + 1,
+      gtfs_stop__name: `תחנה ${index + 1}`,
+      gtfs_stop__lat: 32.05 + index * 0.004,
+      gtfs_stop__lon: 34.81,
+      arrival_time: time(index),
+      departure_time: time(index),
+    }))
+    await page.route(/gtfs_ride_stops\/list/, async (route) => {
+      const url = new URL(route.request().url())
+      if (url.searchParams.get('gtfs_ride_ids') === String(rideId)) {
+        await route.fulfill({ json: plan })
+      } else {
+        await route.fallback()
+      }
+    })
+    await page.route(/siri_vehicle_locations\/list/, async (route) => {
+      await route.fulfill({
+        json: [2, 3, 4, 5].map((index) => ({
+          id: 100 + index,
+          recorded_at_time: time(index),
+          lat: 32.05 + index * 0.004,
+          lon: 34.81,
+          velocity: 30,
+          siri_route__line_ref: 28099,
+          siri_route__operator_ref: 97,
+          siri_ride__id: 62029001,
+          siri_ride__scheduled_start_time: time(0),
+          siri_ride__vehicle_ref: '7489226',
+          siri_ride__gtfs_ride_id: rideId,
+          siri_ride__first_vehicle_location_id: 102,
+          siri_ride__last_vehicle_location_id: 105,
+        })),
+      })
+    })
+
+    await selectOperator(page)
+    await fillLineNumber(page)
+    await selectRoute(page)
+    await selectStartTime(page)
+
+    await expect(page.getByText('חשד להתחלת נסיעה באמצע המסלול — דורש בדיקה')).toBeVisible()
+    await expect(page.getByText('חשד לקיצור מסלול — דורש בדיקה')).toBeVisible()
+    await expect(page.getByText(/זו אינה קביעה של הפרה/)).toBeVisible()
+    await expect(page.getByText(/דווח בקרבת תחנה 3/)).toBeVisible()
+    await expect(page.getByText(/דווח בקרבת תחנה 6/)).toBeVisible()
+  })
+
   test('should show error or no options for invalid line number', async ({ page }) => {
     await selectOperator(page)
     await fillLineNumber(page, '9999')

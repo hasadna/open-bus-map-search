@@ -1,0 +1,147 @@
+import { Alert, Button, Card, Stack, Typography } from '@mui/material'
+import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { GTFS_API } from 'src/api/apiConfig'
+import { toIsraelTimezone } from 'src/dayjs'
+import type { CivilDate } from 'src/model/time/civilDate'
+import type { PositionGroup } from 'src/pages/components/map-related/map-types'
+import { detectPartialRoute, exactGtfsRideId } from './partialRouteDetection'
+
+const STOP_LIMIT = 1000
+const SIDES = ['start', 'end'] as const
+
+interface PartialRoutePanelProps {
+  positionGroups: PositionGroup[]
+  routeIds: number[]
+  date: CivilDate
+  scheduledTime: string
+  onFocusPing?: (location: [number, number]) => void
+}
+
+function RideReview({
+  group,
+  routeIds,
+  date,
+  scheduledTime,
+  onFocusPing,
+}: Omit<PartialRoutePanelProps, 'positionGroups'> & { group: PositionGroup }) {
+  const { t } = useTranslation()
+  const [now] = useState(Date.now)
+  const rideId = exactGtfsRideId(group.positions)
+  const matchingSelection = group.positions.every((position) => {
+    const scheduled = position.point?.siriRideScheduledStartTime
+    return (
+      scheduled != null &&
+      toIsraelTimezone(scheduled).format('YYYY-MM-DD') === date &&
+      toIsraelTimezone(scheduled).format('HH:mm') === scheduledTime
+    )
+  })
+  const { data, isPending, isError } = useQuery({
+    queryKey: ['partial-route-plan', rideId],
+    enabled: rideId !== undefined && matchingSelection && group.rideArchiveComplete === true,
+    queryFn: ({ signal }) =>
+      GTFS_API.gtfsRideStopsListGet(
+        {
+          gtfsRideIds: String(rideId),
+          getCount: false,
+          limit: STOP_LIMIT,
+        },
+        { signal },
+      ),
+  })
+
+  let content
+  if (!matchingSelection || rideId === undefined) {
+    content = <Alert severity="info">{t('partial_route_insufficient_plan')}</Alert>
+  } else if (!group.rideArchiveComplete) {
+    content = <Alert severity="info">{t('partial_route_insufficient_gps')}</Alert>
+  } else if (isPending) {
+    content = <Typography variant="body2">{t('partial_route_loading')}</Typography>
+  } else if (isError || !data) {
+    content = <Alert severity="warning">{t('partial_route_unavailable')}</Alert>
+  } else {
+    const plan =
+      data.length < STOP_LIMIT &&
+      data.every(
+        (row) =>
+          row.gtfsRideGtfsRouteId !== undefined &&
+          routeIds.includes(row.gtfsRideGtfsRouteId) &&
+          row.gtfsRideStartTime != null &&
+          // The upstream link may be a +/-5 minute heuristic. Only assess the
+          // linked trip when its scheduled departure also equals the SIRI one.
+          group.positions.every(
+            (position) =>
+              position.point?.siriRideScheduledStartTime != null &&
+              new Date(position.point.siriRideScheduledStartTime).getTime() ===
+                new Date(row.gtfsRideStartTime!).getTime(),
+          ),
+      )
+        ? data
+        : []
+    const result = detectPartialRoute(group, plan, now)
+    if (result.status === 'insufficient') {
+      content = <Alert severity="info">{t(`partial_route_insufficient_${result.reason}`)}</Alert>
+    } else if (result.status === 'endpoints-observed') {
+      content = <Alert severity="info">{t('partial_route_endpoints_observed')}</Alert>
+    } else {
+      content = (
+        <Stack spacing={1}>
+          {SIDES.map((side) => {
+            const candidate = result[side]
+            if (!candidate) return null
+            return (
+              <Alert
+                key={side}
+                severity="warning"
+                action={
+                  onFocusPing && (
+                    <Button
+                      color="inherit"
+                      size="small"
+                      onClick={() => onFocusPing(candidate.point.loc)}>
+                      {t('partial_route_show_on_map')}
+                    </Button>
+                  )
+                }>
+                <Typography variant="subtitle2">{t(`partial_route_${side}_candidate`)}</Typography>
+                {t('partial_route_candidate_details', {
+                  stop: candidate.observedStop.name,
+                  count: candidate.unobservedCount,
+                  time: toIsraelTimezone(candidate.point.t).format('HH:mm:ss'),
+                })}
+              </Alert>
+            )
+          })}
+        </Stack>
+      )
+    }
+  }
+  return (
+    <Card variant="outlined" sx={{ p: 2 }}>
+      <Typography variant="subtitle2" sx={{ mb: 1 }}>
+        {t('vehicle_ref')} <bdi>{group.label ?? group.vehicleRef}</bdi>
+      </Typography>
+      {content}
+    </Card>
+  )
+}
+
+/** Experimental per-ride review; never uses the representative planned polyline. */
+export function PartialRoutePanel({ positionGroups, ...props }: PartialRoutePanelProps) {
+  const { t } = useTranslation()
+  if (!positionGroups.length || !props.routeIds.length) return null
+  return (
+    <Card variant="outlined" sx={{ mt: 2, p: 2 }}>
+      <Stack spacing={1}>
+        <Typography variant="h6">{t('partial_route_title')}</Typography>
+        <Typography variant="body2" color="text.secondary">
+          {t('partial_route_description')}
+        </Typography>
+        {positionGroups.map((group, i) => (
+          <RideReview key={group.positions[0]?.point?.siriRideId ?? i} group={group} {...props} />
+        ))}
+      </Stack>
+    </Card>
+  )
+}

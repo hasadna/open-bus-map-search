@@ -1,0 +1,190 @@
+import type { GtfsRideStopWithRelatedPydanticModel } from '@hasadna/open-bus-api-client'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { fireEvent, render, screen } from '@testing-library/react'
+import i18n from 'src/locale/allTranslations'
+import { civilDate } from 'src/model/time/civilDate'
+import type { PositionGroup } from 'src/pages/components/map-related/map-types'
+import { PartialRoutePanel } from './PartialRoutePanel'
+
+const { stopsMock } = vi.hoisted(() => ({ stopsMock: vi.fn() }))
+vi.mock('src/api/apiConfig', () => ({ GTFS_API: { gtfsRideStopsListGet: stopsMock } }))
+
+const start = Date.parse('2024-02-12T02:30:00Z')
+const time = (index: number) => new Date(start + index * 60_000)
+const loc = (index: number): [number, number] => [32.05 + index * 0.004, 34.81]
+
+const plan: GtfsRideStopWithRelatedPydanticModel[] = Array.from({ length: 8 }, (_, i) => ({
+  gtfsRideId: 10,
+  gtfsRideGtfsRouteId: 100,
+  gtfsRideStartTime: time(0),
+  gtfsRideEndTime: time(7),
+  gtfsStopLat: loc(i)[0],
+  gtfsStopLon: loc(i)[1],
+  gtfsStopName: `תחנה ${i + 1}`,
+  arrivalTime: time(i),
+  departureTime: time(i),
+  stopSequence: i + 1,
+}))
+
+const group: PositionGroup = {
+  color: '#fff',
+  rideArchiveComplete: true,
+  label: 'vehicle',
+  positions: [2, 3, 4, 5].map((i) => ({
+    loc: loc(i),
+    color: 0,
+    recordedAtTime: time(i).getTime(),
+    point: {
+      siriRideId: 1,
+      siriRideGtfsRideId: 10,
+      siriRideScheduledStartTime: time(0),
+    },
+  })),
+}
+
+const renderPanel = (
+  positionGroups: PositionGroup[] = [group],
+  onFocusPing = vi.fn(),
+  selection = { date: '2024-02-12', scheduledTime: '04:30' },
+) => {
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <PartialRoutePanel
+        positionGroups={positionGroups}
+        routeIds={[100]}
+        date={civilDate(selection.date)!}
+        scheduledTime={selection.scheduledTime}
+        onFocusPing={onFocusPing}
+      />
+    </QueryClientProvider>,
+  )
+  return onFocusPing
+}
+
+beforeEach(() => {
+  stopsMock.mockReset()
+  stopsMock.mockResolvedValue(plan)
+})
+
+describe('PartialRoutePanel', () => {
+  it('loads the exact ride and shows both review candidates with map focus', async () => {
+    const onFocusPing = renderPanel()
+    expect(await screen.findByText(i18n.t('partial_route_start_candidate'))).toBeInTheDocument()
+    expect(screen.getByText(i18n.t('partial_route_end_candidate'))).toBeInTheDocument()
+    expect(screen.getByText(i18n.t('partial_route_description'))).toBeInTheDocument()
+    expect(stopsMock).toHaveBeenCalledWith(
+      expect.objectContaining({ gtfsRideIds: '10' }),
+      expect.anything(),
+    )
+    fireEvent.click(screen.getAllByRole('button', { name: i18n.t('partial_route_show_on_map') })[1])
+    expect(onFocusPing).toHaveBeenCalledWith(loc(5))
+  })
+
+  it('never queries the plan on an incomplete archive', () => {
+    renderPanel([{ ...group, rideArchiveComplete: false }])
+    expect(screen.getByText(i18n.t('partial_route_insufficient_gps'))).toBeInTheDocument()
+    expect(stopsMock).not.toHaveBeenCalled()
+  })
+
+  // Synthetic scenario inspired by issue #1659: the old extended service-day
+  // link said 24:10. Current selection uses local civil dates + 00–23 hours,
+  // so never silently reinterpret the old time against the previous civil day.
+  const afterMidnightStart = Date.parse('2026-06-12T00:10:00+03:00')
+  const midnightTime = (index: number) => new Date(afterMidnightStart + index * 60_000)
+  const midnightPlan = plan.map((stop, index) => ({
+    ...stop,
+    gtfsRideStartTime: midnightTime(0),
+    gtfsRideEndTime: midnightTime(7),
+    arrivalTime: midnightTime(index),
+    departureTime: midnightTime(index),
+  }))
+  const movingAtMidnight: PositionGroup = {
+    ...group,
+    label: 'moving',
+    positions: midnightPlan.map((_, index) => ({
+      loc: loc(index),
+      color: 0,
+      recordedAtTime: midnightTime(index).getTime(),
+      point: {
+        siriRideId: 1,
+        siriRideGtfsRideId: 10,
+        siriRideScheduledStartTime: midnightTime(0),
+      },
+    })),
+  }
+  const parkedAtMidnight: PositionGroup = {
+    ...movingAtMidnight,
+    label: 'parked',
+    positions: movingAtMidnight.positions.map((p) => ({
+      ...p,
+      loc: loc(7),
+      point: { ...p.point, siriRideId: 2 },
+    })),
+  }
+
+  it('cannot assess an extended service-day timestamp against the previous civil day', () => {
+    renderPanel([movingAtMidnight, parkedAtMidnight], vi.fn(), {
+      date: '2026-06-11',
+      scheduledTime: '24:10',
+    })
+    expect(screen.getAllByText(i18n.t('partial_route_insufficient_plan'))).toHaveLength(2)
+    expect(stopsMock).not.toHaveBeenCalled()
+  })
+
+  it('reports the moving and stationary traces independently for a valid civil-day selection', async () => {
+    stopsMock.mockResolvedValue(midnightPlan)
+    renderPanel([movingAtMidnight, parkedAtMidnight], vi.fn(), {
+      date: '2026-06-12',
+      scheduledTime: '00:10',
+    })
+    expect(await screen.findByText(i18n.t('partial_route_endpoints_observed'))).toBeInTheDocument()
+    expect(screen.getByText(i18n.t('partial_route_insufficient_ambiguous'))).toBeInTheDocument()
+    expect(screen.queryByText(i18n.t('partial_route_start_candidate'))).not.toBeInTheDocument()
+    expect(screen.queryByText(i18n.t('partial_route_end_candidate'))).not.toBeInTheDocument()
+    expect(stopsMock).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['11:00', '21:30', '22:30'])(
+    'does not query a scheduled plan for moving unlinked extra trip %s with journey_ref = 0',
+    (hhmm) => {
+      const start = Date.parse(`2026-06-23T${hhmm}:00+03:00`)
+      const unlinked = {
+        ...group,
+        label: 'extra',
+        positions: movingAtMidnight.positions.map((p, i) => ({
+          ...p,
+          recordedAtTime: start + i * 60_000,
+          point: {
+            ...p.point,
+            siriRideJourneyRef: '2026-06-23-0',
+            siriRideScheduledStartTime: new Date(start),
+            siriRideGtfsRideId: undefined,
+          },
+        })),
+      }
+      renderPanel([unlinked], vi.fn(), { date: '2026-06-23', scheduledTime: hhmm })
+      expect(screen.getByText(i18n.t('partial_route_insufficient_plan'))).toBeInTheDocument()
+      expect(stopsMock).not.toHaveBeenCalled()
+    },
+  )
+
+  it('refuses a linked trip if scheduled departure disagrees with the SIRI ride', async () => {
+    stopsMock.mockResolvedValue(
+      plan.map((stop) => ({
+        ...stop,
+        gtfsRideStartTime: new Date(start + 60_000),
+      })),
+    )
+    renderPanel()
+    expect(await screen.findByText(i18n.t('partial_route_insufficient_plan'))).toBeInTheDocument()
+    expect(screen.queryByText(i18n.t('partial_route_start_candidate'))).not.toBeInTheDocument()
+  })
+
+  it('refuses an exact ride linked to a different route', async () => {
+    stopsMock.mockResolvedValue(plan.map((stop) => ({ ...stop, gtfsRideGtfsRouteId: 200 })))
+    renderPanel()
+    expect(await screen.findByText(i18n.t('partial_route_insufficient_plan'))).toBeInTheDocument()
+    expect(screen.queryByText(i18n.t('partial_route_start_candidate'))).not.toBeInTheDocument()
+  })
+})
