@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { cloneElement, type ReactElement } from 'react'
 import { civilDate } from 'src/model/time/civilDate'
+import KavBochanLogo from 'src/resources/kav-bochan-logo.jpg'
 import EarlyDeparturesChart from './EarlyDeparturesChart'
 
 vi.mock('recharts', async () => {
@@ -95,9 +96,8 @@ describe('EarlyDeparturesChart', () => {
   it('credits the source', () => {
     renderChart('2026-11-01', '2026-11-02')
 
-    expect(screen.getByRole('link', { name: 'kavbochan.app' })).toHaveAttribute(
-      'href',
-      'https://kavbochan.app/bus/',
-    )
+    const link = screen.getByRole('link', { name: 'kavbochan.app' })
+    expect(link).toHaveAttribute('href', 'https://kavbochan.app/bus/')
+    expect(within(link).getByAltText('')).toHaveAttribute('src', KavBochanLogo)
   })
 })

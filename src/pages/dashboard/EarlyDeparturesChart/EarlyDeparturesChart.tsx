@@ -1,6 +1,6 @@
-import { Alert, Link, Typography } from '@mui/material'
+import { Alert, Box, Link, Typography } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
-import { useMemo } from 'react'
+import { type PropsWithChildren, useMemo } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import {
   CartesianGrid,
@@ -14,6 +14,7 @@ import {
 import { KAV_BOCHAN_BUS_PAGE_URL, originDeparturesQueryOptions } from 'src/api/kavBochanService'
 import { type CivilDate, civilDateToDayjs } from 'src/model/time/civilDate'
 import { InfoItem, InfoTable } from 'src/pages/components/InfoTable'
+import KavBochanLogo from 'src/resources/kav-bochan-logo.jpg'
 import SkeletonLoader from 'src/shared/SkeletonLoader'
 import Widget from 'src/shared/Widget'
 import { type EarlyDeparturesSummary, summarizeEarlyDepartures } from './summarizeEarlyDepartures'
@@ -39,10 +40,26 @@ export default function EarlyDeparturesChart({
       <EarlyDeparturesContent startDate={startDate} endDate={endDate} />
       <Typography variant="caption" component="p" sx={{ marginTop: 2 }}>
         <Trans i18nKey="early_departures_source">
-          <Link href={KAV_BOCHAN_BUS_PAGE_URL} target="_blank" rel="noopener noreferrer" />
+          <KavBochanSourceLink />
         </Trans>
       </Typography>
     </Widget>
+  )
+}
+
+function KavBochanSourceLink({ children }: Readonly<PropsWithChildren>) {
+  return (
+    <Link href={KAV_BOCHAN_BUS_PAGE_URL} target="_blank" rel="noopener noreferrer">
+      {children}
+      <Box
+        component="img"
+        src={KavBochanLogo}
+        alt=""
+        width={32}
+        height={16}
+        sx={{ marginInlineStart: 0.5, verticalAlign: 'middle' }}
+      />
+    </Link>
   )
 }
 
