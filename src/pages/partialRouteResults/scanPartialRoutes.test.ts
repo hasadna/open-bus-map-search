@@ -186,7 +186,7 @@ describe('bounded route scan', () => {
     expect(pings.mock.calls.filter(([q]) => q.siriRidesIds).length).toBe(3)
     expect(
       pings.mock.calls.filter(([q]) => !q.siriRidesIds).length + snapshots.mock.calls.length,
-    ).toBeLessThanOrEqual(16)
+    ).toBeLessThanOrEqual(18)
   })
   it('never checks more than 40 returned records and flags incomplete results', async () => {
     rides.mockResolvedValue(

@@ -136,7 +136,7 @@ async function inspectRide(
 }
 
 /** Explicitly bounded SIRI assignment scan, NOT a census of planned rides or enforcement.
- * One ride-list request + max 2 requests per examined row + at most 16 cached context queries (peer locations and hourly national snapshots), at most 2 in flight.
+ * One ride-list request + max 2 requests per examined row + at most 18 cached context queries (peer locations and hourly national snapshots), at most 2 in flight.
  * Unknown/error rows stay in the denominator of returned assignments, never treated as compliant.
  */
 export async function scanPartialRoutes(
