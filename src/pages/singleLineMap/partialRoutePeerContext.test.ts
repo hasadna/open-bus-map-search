@@ -137,6 +137,18 @@ describe('partial route independent peer check', () => {
       expect(evaluatePeerContext(scope, rows).status).toBe('insufficient')
     }
   })
+  it('assesses a 45-minute missing interval with a bounded number of five-minute queries', () => {
+    const longScope = peerScope(group, 'start', {
+      ...candidate,
+      point: { ...candidate.point, t: t + 45 * minute },
+    })
+    expect(longScope).toBeDefined()
+    expect(longScope!.buckets).toHaveLength(11)
+    expect(longScope!.buckets.length + snapshotHourKeys(longScope!).length).toBeLessThanOrEqual(18)
+    expect(longScope!.buckets.every((bucket) => bucket.end - bucket.start === 5 * minute)).toBe(
+      true,
+    )
+  })
   it('abstains on capped/missing rows and on a missing interval or geography too broad for the query', () => {
     expect(evaluatePeerContext(scope, undefined).status).toBe('insufficient')
     expect(
@@ -148,7 +160,7 @@ describe('partial route independent peer check', () => {
     expect(
       peerScope(group, 'start', {
         ...candidate,
-        point: { ...candidate.point, t: t + 40 * minute },
+        point: { ...candidate.point, t: t + 61 * minute },
       }),
     ).toBeUndefined()
     expect(

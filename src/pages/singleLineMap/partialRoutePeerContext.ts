@@ -10,11 +10,11 @@ import type { PartialRouteCandidate, PartialRouteResult } from './partialRouteDe
 
 const MINUTE = 60_000
 const BUCKET = 5 * MINUTE
-const MAX_MISSING_WINDOW = 20 * MINUTE
+const MAX_MISSING_WINDOW = 60 * MINUTE
 const LOCAL_RADIUS = 1500
 export const PEER_LIMIT = 3000
 export const SNAPSHOT_LIMIT = 100
-export const MAX_PEER_REQUESTS_PER_SCAN = 16
+export const MAX_PEER_REQUESTS_PER_SCAN = 18
 export const MAX_PEER_REQUESTS_PER_RIDE = 18
 type Side = 'start' | 'end'
 type Location = [number, number]
@@ -119,6 +119,7 @@ export function peerScope(
   const width = missingEnd - missingStart
   if (!Number.isFinite(width) || width > MAX_MISSING_WINDOW) return undefined
   const start = Math.floor(missingStart / BUCKET) * BUCKET
+  // At most 13 aligned missing buckets plus two flanks; at most three UTC snapshot hours.
   const missingBuckets = Math.ceil((missingEnd - start) / BUCKET)
   const buckets = Array.from({ length: missingBuckets + 2 }, (_, i) => ({
     start: start + (i - 1) * BUCKET,
