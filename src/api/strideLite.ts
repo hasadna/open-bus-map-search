@@ -8,6 +8,7 @@
  */
 import { queryOptions } from '@tanstack/react-query'
 import { type CivilDate, civilDate } from 'src/model/time/civilDate'
+import { isDuckdbDataLayerSelected } from './duckdb/selection'
 
 const API_BASE_PATH_STORAGE_KEY = 'strideLiteApiBasePath'
 const OPT_IN_STORAGE_KEY = 'strideLiteEnabled'
@@ -58,8 +59,10 @@ export const setStrideLiteOptedIn = (optedIn: boolean): void => {
 }
 
 /** The experimental backend is still being filled, so an answer it gives today can be
- *  wrong tomorrow, and none of its answers may resurface after switching back. */
-export const shouldPersistQueries = (): boolean => !isStrideLiteSelected()
+ *  wrong tomorrow, and none of its answers may resurface after switching back. The DuckDB data
+ *  layer's ids are only valid in the page that issued them. */
+export const shouldPersistQueries = (): boolean =>
+  !isStrideLiteSelected() && !isDuckdbDataLayerSelected()
 
 /** Which Stride base path the api-client should be built against. */
 export const strideApiBasePath = (): string =>

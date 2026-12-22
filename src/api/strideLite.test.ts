@@ -1,4 +1,5 @@
 import { applyStrideApiBasePath, STRIDE_API_CONFIG } from './apiConfig'
+import { setDuckdbDataLayerSelected } from './duckdb/selection'
 import {
   isStrideLiteConfigured,
   isStrideLiteSelected,
@@ -92,6 +93,13 @@ describe('stride-lite opt-in', () => {
     setStrideLiteOptedIn(false)
     expect(shouldPersistQueries()).toBe(true)
     setStrideLiteOptedIn(true)
+    expect(shouldPersistQueries()).toBe(false)
+  })
+
+  test('nothing is kept across visits while the DuckDB data layer is on', () => {
+    vi.stubEnv('VITE_STRIDE_LITE_API', '')
+    expect(shouldPersistQueries()).toBe(true)
+    setDuckdbDataLayerSelected(true)
     expect(shouldPersistQueries()).toBe(false)
   })
 })

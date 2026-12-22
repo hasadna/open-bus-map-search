@@ -3,12 +3,12 @@ import {
   ComplaintsApi,
   Configuration,
   GovernmentTransportationApi,
-  GtfsApi,
   HealthApi,
   IssuesApi,
   SiriApi,
   UserCasesApi,
 } from '@hasadna/open-bus-api-client'
+import { DuckdbGtfsApi } from './duckdb/strideApis'
 import { setStrideLiteApiBasePath, strideApiBasePath } from './strideLite'
 
 export const STRIDE_API_BASE_PATH = strideApiBasePath()
@@ -21,7 +21,7 @@ export const applyStrideApiBasePath = (basePath?: string): void => {
 }
 
 export const AGGREGATIONS_API = new AggregationsApi(STRIDE_API_CONFIG)
-export const GTFS_API = new GtfsApi(STRIDE_API_CONFIG)
+export const GTFS_API = new DuckdbGtfsApi(STRIDE_API_CONFIG)
 export const SIRI_API = new SiriApi(STRIDE_API_CONFIG)
 export const USER_CASE_API = new UserCasesApi(STRIDE_API_CONFIG)
 
