@@ -1,4 +1,5 @@
 import type {
+  SiriSnapshotPydanticModel,
   SiriVehicleLocationsListGetRequest,
   SiriVehicleLocationWithRelatedPydanticModel,
 } from '@hasadna/open-bus-api-client'
@@ -12,8 +13,9 @@ const BUCKET = 5 * MINUTE
 const MAX_MISSING_WINDOW = 20 * MINUTE
 const LOCAL_RADIUS = 1500
 export const PEER_LIMIT = 3000
-export const MAX_PEER_REQUESTS_PER_SCAN = 12
-export const MAX_PEER_REQUESTS_PER_RIDE = 14
+export const SNAPSHOT_LIMIT = 100
+export const MAX_PEER_REQUESTS_PER_SCAN = 16
+export const MAX_PEER_REQUESTS_PER_RIDE = 18
 type Side = 'start' | 'end'
 type Location = [number, number]
 type Row = SiriVehicleLocationWithRelatedPydanticModel
@@ -27,10 +29,19 @@ type Scope = {
   locations: Location[]
   buckets: Bucket[]
 }
+type CoverageStatus = 'supported' | 'possible_widespread_gap' | 'insufficient'
+type SnapshotHealth = {
+  status: CoverageStatus
+  healthyBuckets: number
+  totalBuckets: number
+  unavailable: boolean
+}
 export type PeerContext = {
-  status: 'supported' | 'possible_widespread_gap' | 'insufficient'
+  status: CoverageStatus
   supportedBuckets: number
   totalBuckets: number
+  snapshotHealth?: SnapshotHealth
+  peerStatus?: CoverageStatus
 }
 type BoundaryContext = { candidate: PartialRouteCandidate; evidence: PeerContext }
 type Context = Record<Side, BoundaryContext | null>
@@ -264,41 +275,137 @@ export function evaluatePeerContext(scope: Scope, rows: Row[] | undefined): Peer
   }
 }
 
+const utcSnapshotMinute = (ms: number) =>
+  new Date(ms).toISOString().slice(0, 16).replace(/[-T:]/g, '/')
+export const snapshotHour = (ms: number) => utcSnapshotMinute(ms).slice(0, 13)
+export function snapshotHourKeys(scope: Scope): string[] {
+  return [...new Set(scope.buckets.map((bucket) => snapshotHour(bucket.start)))]
+}
+const median = (xs: number[]): number => {
+  const sorted = [...xs].sort((a, b) => a - b)
+  if (!sorted.length) return 0
+  const mid = Math.floor(sorted.length / 2)
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+}
+/** National archive health, independent of moving peer vehicle observations. Only
+ * loaded distinct UTC snapshot minutes with positive parse counts qualify. Identical
+ * duplicate minutes count once; contradictory duplicates abstain for that minute.
+ * This is a relative coverage check, not proof that every bus was tracked. */
+export function evaluateSnapshotHealth(
+  scope: Scope,
+  hours: Map<string, SiriSnapshotPydanticModel[] | undefined>,
+): SnapshotHealth {
+  const unavailable = {
+    status: 'insufficient' as const,
+    healthyBuckets: 0,
+    totalBuckets: scope.buckets.length,
+    unavailable: true,
+  }
+  const records = new Map<string, { minutes: Map<string, number>; baseline: number }>()
+  for (const hour of snapshotHourKeys(scope)) {
+    const rows = hours.get(hour)
+    if (!rows || rows.length >= SNAPSHOT_LIMIT) return unavailable
+    const minutes = new Map<string, number>()
+    const conflicting = new Set<string>()
+    for (const row of rows) {
+      if (
+        !row.snapshotId.startsWith(hour + '/') ||
+        !/^\d{4}\/\d{2}\/\d{2}\/\d{2}\/[0-5]\d$/.test(row.snapshotId)
+      )
+        continue
+      const count =
+        row.etlStatus === 'loaded' && validId(row.numSuccessfulParseVehicleLocations)
+          ? row.numSuccessfulParseVehicleLocations
+          : 0
+      if (minutes.has(row.snapshotId) && minutes.get(row.snapshotId) !== count)
+        conflicting.add(row.snapshotId)
+      else minutes.set(row.snapshotId, count)
+    }
+    conflicting.forEach((key) => minutes.delete(key))
+    records.set(hour, {
+      minutes,
+      baseline: median([...minutes.values()].filter((count) => count > 0)),
+    })
+  }
+  const healthy = scope.buckets.map((bucket) => {
+    const { minutes, baseline } = records.get(snapshotHour(bucket.start))!
+    const counts = Array.from(
+      { length: 5 },
+      (_, i) => minutes.get(utcSnapshotMinute(bucket.start + i * MINUTE)) ?? 0,
+    ).filter((count) => count > 0)
+    return counts.length >= 4 && baseline > 0 && median(counts) >= baseline / 2
+  })
+  const healthyBuckets = healthy.filter(Boolean).length
+  return {
+    status: healthy.every(Boolean)
+      ? 'supported'
+      : healthy.slice(1, -1).some((ok) => !ok)
+        ? 'possible_widespread_gap'
+        : 'insufficient',
+    healthyBuckets,
+    totalBuckets: healthy.length,
+    unavailable: false,
+  }
+}
+
 export type FetchPeerRows = (
   request: SiriVehicleLocationsListGetRequest,
 ) => Promise<Row[] | undefined>
-export const fetchPeerRows = (request: SiriVehicleLocationsListGetRequest, signal: AbortSignal) =>
-  SIRI_API.siriVehicleLocationsListGet(request, {
-    signal: AbortSignal.any([signal, AbortSignal.timeout(25_000)]),
-  })
+export type FetchSnapshotRows = (hour: string) => Promise<SiriSnapshotPydanticModel[] | undefined>
+export type FetchContextRows = { peers: FetchPeerRows; snapshots: FetchSnapshotRows }
 
-/** A scan-level request budget (including unsuccessful requests) and exact-query cache. */
+const contextSignal = (signal: AbortSignal) => ({
+  signal: AbortSignal.any([signal, AbortSignal.timeout(25_000)]),
+})
+/** A single scan-level request budget (including unsuccessful requests) and separate
+ * exact-bucket and hourly snapshot caches. The budget counts both API endpoints. */
 export function boundedPeerFetcher(
   signal: AbortSignal,
   maxRequests = MAX_PEER_REQUESTS_PER_SCAN,
-): FetchPeerRows {
+): FetchContextRows {
   let remaining = maxRequests
-  const cache = new Map<string, Promise<Row[] | undefined>>()
-  return (request) => {
+  const peerCache = new Map<string, Promise<Row[] | undefined>>()
+  const snapshotCache = new Map<string, Promise<SiriSnapshotPydanticModel[] | undefined>>()
+  function cached<T>(
+    cache: Map<string, Promise<T[] | undefined>>,
+    key: string,
+    request: () => Promise<T[]>,
+  ): Promise<T[] | undefined> {
     signal.throwIfAborted()
-    const key = JSON.stringify(request)
-    const cached = cache.get(key)
-    if (cached) return cached
+    const existing = cache.get(key)
+    if (existing) return existing
     if (remaining <= 0) return Promise.resolve(undefined)
     remaining--
-    const result = fetchPeerRows(request, signal).catch(() => {
+    const response = request().catch(() => {
       signal.throwIfAborted()
       return undefined
     })
-    cache.set(key, result)
-    return result
+    cache.set(key, response)
+    return response
+  }
+  return {
+    peers: (request) =>
+      cached(peerCache, JSON.stringify(request), () =>
+        SIRI_API.siriVehicleLocationsListGet(request, contextSignal(signal)),
+      ),
+    snapshots: (hour) =>
+      cached(snapshotCache, hour, () =>
+        SIRI_API.siriSnapshotsListGet(
+          {
+            snapshotIdPrefix: hour,
+            limit: SNAPSHOT_LIMIT,
+            getCount: false,
+          },
+          contextSignal(signal),
+        ),
+      ),
   }
 }
 
 export async function screenPeerContext(
   group: PositionGroup,
   result: PartialRouteResult,
-  fetch: FetchPeerRows,
+  fetch: FetchContextRows,
   signal: AbortSignal,
 ): Promise<PeerScreenResult> {
   if (result.status !== 'review') return result
@@ -315,14 +422,40 @@ export async function screenPeerContext(
         let complete = true
         for (const bucket of scope.buckets) {
           signal.throwIfAborted()
-          const batch = await fetch(peerRequest(scope, bucket))
+          const batch = await fetch.peers(peerRequest(scope, bucket))
           if (!batch || batch.length >= PEER_LIMIT) {
             complete = false
             break
           }
           rows.push(...batch)
         }
-        evidence = evaluatePeerContext(scope, complete ? rows : undefined)
+        const peerEvidence = evaluatePeerContext(scope, complete ? rows : undefined)
+        evidence = { ...peerEvidence, peerStatus: peerEvidence.status, status: 'insufficient' }
+        const snapshots = new Map<string, SiriSnapshotPydanticModel[] | undefined>()
+        for (const hour of snapshotHourKeys(scope)) {
+          signal.throwIfAborted()
+          try {
+            snapshots.set(hour, await fetch.snapshots(hour))
+          } catch {
+            signal.throwIfAborted()
+            snapshots.set(hour, undefined)
+          }
+        }
+        const snapshotHealth = evaluateSnapshotHealth(scope, snapshots)
+        evidence = {
+          ...peerEvidence,
+          peerStatus: peerEvidence.status,
+          snapshotHealth,
+          status:
+            !complete || snapshotHealth.unavailable
+              ? 'insufficient'
+              : snapshotHealth.status === 'possible_widespread_gap' ||
+                  peerEvidence.status === 'possible_widespread_gap'
+                ? 'possible_widespread_gap'
+                : snapshotHealth.status === 'supported' && peerEvidence.status === 'supported'
+                  ? 'supported'
+                  : 'insufficient',
+        }
       } catch {
         signal.throwIfAborted()
       }

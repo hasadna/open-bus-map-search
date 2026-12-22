@@ -134,11 +134,19 @@ function RideReview({
                     : t(`partial_route_${side}_uncertain`)}
                 </Typography>
                 <Typography variant="body2">
-                  {t(`partial_route_peer_${evidence.status}`, {
+                  {t(`partial_route_peer_${evidence.peerStatus ?? evidence.status}`, {
                     covered: evidence.supportedBuckets,
                     total: evidence.totalBuckets,
                   })}
                 </Typography>
+                {evidence.snapshotHealth && (
+                  <Typography variant="body2">
+                    {t(`partial_route_snapshot_${evidence.snapshotHealth.status}`, {
+                      covered: evidence.snapshotHealth.healthyBuckets,
+                      total: evidence.snapshotHealth.totalBuckets,
+                    })}
+                  </Typography>
+                )}
                 {t('partial_route_candidate_details', {
                   stop: candidate.observedStop.name,
                   count: candidate.unobservedCount,
