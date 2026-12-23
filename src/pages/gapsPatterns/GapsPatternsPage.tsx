@@ -81,7 +81,13 @@ function GapsByHour({
   sortingMode,
   setSortingMode,
 }: BusLineStatisticsProps) {
-  const hourlyData = useGapsList(fromDate, toDate, operatorRef, lineRef, sortingMode)
+  const { hourlyData, cutoffDate } = useGapsList(
+    fromDate,
+    toDate,
+    operatorRef,
+    lineRef,
+    sortingMode,
+  )
   const isLoading = !hourlyData.length
   const { t } = useTranslation()
   const maxHourlyRides = Math.max(
@@ -96,6 +102,15 @@ function GapsByHour({
           <SkeletonLoader active />
         ) : (
           <>
+            {cutoffDate && (
+              <Alert severity="warning" variant="outlined" sx={{ marginBottom: 2 }}>
+                {t('gaps_patterns_results_cut_off', {
+                  date: cutoffDate.format('DD/MM/YYYY'),
+                  // React escapes already; i18next would turn the slashes into &#x2F;
+                  interpolation: { escapeValue: false },
+                })}
+              </Alert>
+            )}
             <Radio.Group
               style={{ marginBottom: '10px' }}
               onChange={(e: RadioChangeEvent) => setSortingMode(e.target.value as SortingMode)}

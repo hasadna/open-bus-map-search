@@ -16,7 +16,7 @@ vi.mock('../../api/gtfsService', () => ({
   getRoutesAsync: vi.fn(),
 }))
 // Trim heavy/irrelevant children so the test isolates the load effect.
-vi.mock('./useGapsList', () => ({ useGapsList: () => [] }))
+vi.mock('./useGapsList', () => ({ useGapsList: () => ({ hourlyData: [] }) }))
 vi.mock('../components/YoutubeModal', () => ({ default: () => null }))
 vi.mock('../components/DateSelector', () => ({
   DateSelector: () => null,

@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Dayjs } from 'src/dayjs'
-import { Gap, getGapsAsync } from '../../api/gapsService'
+import { Gap, GAPS_LIMIT, getGapsAsync } from '../../api/gapsService'
 import { HourlyData, sortByMode } from '../components/utils'
 
 type HourlyDataList = HourlyData[]
+type GapsResult = { hourlyData: HourlyDataList; cutoffDate?: Dayjs }
+
+const EMPTY_RESULT: GapsResult = { hourlyData: [] }
+
 // Convert gapsList into HourlyDataList structure
 export const convertGapsToHourlyStruct = (gapsList: Gap[]): HourlyDataList => {
   // Convert gapsList data to hourly mapping structure, where hour is a key
@@ -32,14 +36,28 @@ export const convertGapsToHourlyStruct = (gapsList: Gap[]): HourlyDataList => {
   }))
 }
 
+// A full batch means the backend probably had more rides to give. It returns them in
+// chronological order, so the latest planned ride marks where the data stops.
+export const getCutoffDate = (gapsList: Gap[], limit = GAPS_LIMIT): Dayjs | undefined => {
+  if (gapsList.length < limit) return undefined
+
+  let latest: Dayjs | undefined
+  for (const { plannedStartTime } of gapsList) {
+    if (plannedStartTime && (!latest || plannedStartTime.isAfter(latest))) {
+      latest = plannedStartTime
+    }
+  }
+  return latest
+}
+
 export const useGapsList = (
   fromDate: Dayjs,
   toDate: Dayjs,
   operatorRef: string,
   lineRef: number,
   sortingMode: string,
-): HourlyData[] => {
-  const [hourlyData, setHourlyData] = useState<HourlyData[]>([])
+): GapsResult => {
+  const [{ hourlyData, cutoffDate }, setResult] = useState<GapsResult>(EMPTY_RESULT)
 
   // Depend on the instants, not the Dayjs identities — an inline-constructed
   // fromDate/toDate would otherwise re-run the effect (and refetch) every render.
@@ -50,7 +68,10 @@ export const useGapsList = (
     const fetchData = async () => {
       try {
         const gapsList = await getGapsAsync(fromDate, toDate, operatorRef, lineRef)
-        setHourlyData(convertGapsToHourlyStruct(gapsList))
+        setResult({
+          hourlyData: convertGapsToHourlyStruct(gapsList),
+          cutoffDate: getCutoffDate(gapsList),
+        })
       } catch (error) {
         console.error('Error fetching data:', error)
       }
@@ -58,7 +79,7 @@ export const useGapsList = (
     void fetchData()
 
     return () => {
-      setHourlyData([])
+      setResult(EMPTY_RESULT)
     }
     // sortingMode is deliberately NOT a fetch dep — it only reorders rows we
     // already have (applied at render below), so switching it must never
@@ -67,5 +88,7 @@ export const useGapsList = (
 
   // Sort at render time: a pure client-side reorder (sortByMode → toSorted),
   // recomputed only when the fetched data or the chosen mode changes.
-  return useMemo(() => sortByMode(hourlyData, sortingMode), [hourlyData, sortingMode])
+  const sortedData = useMemo(() => sortByMode(hourlyData, sortingMode), [hourlyData, sortingMode])
+
+  return { hourlyData: sortedData, cutoffDate }
 }

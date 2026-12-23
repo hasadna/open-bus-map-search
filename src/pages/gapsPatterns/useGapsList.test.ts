@@ -1,5 +1,5 @@
-import { Dayjs } from 'src/dayjs'
-import { convertGapsToHourlyStruct } from './useGapsList'
+import dayjs, { Dayjs } from 'src/dayjs'
+import { convertGapsToHourlyStruct, getCutoffDate } from './useGapsList'
 
 const mockTime = (hhmm: string) => ({ format: () => hhmm }) as unknown as Dayjs
 
@@ -31,5 +31,25 @@ describe('convertGapsToHourlyStruct', () => {
       { plannedStartTime: mockTime('06:00') },
     ])
     expect(result).toEqual([{ planned_hour: '06:00', planned_rides: 3, actual_rides: 2 }])
+  })
+})
+
+describe('getCutoffDate', () => {
+  const rides = [
+    { plannedStartTime: dayjs('2023-08-13T07:00:00Z') },
+    { plannedStartTime: dayjs('2023-08-14T07:00:00Z') },
+    { plannedStartTime: undefined },
+  ]
+
+  it('returns undefined when fewer rides than the limit came back', () => {
+    expect(getCutoffDate(rides, 4)).toBeUndefined()
+  })
+
+  it('returns the latest planned ride when the limit was reached', () => {
+    expect(getCutoffDate(rides, 3)?.format('YYYY-MM-DD')).toBe('2023-08-14')
+  })
+
+  it('returns undefined for an empty list', () => {
+    expect(getCutoffDate([])).toBeUndefined()
   })
 })
