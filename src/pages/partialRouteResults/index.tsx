@@ -227,7 +227,7 @@ function ResultTable({ result, scope }: { result: ScanResults; scope: ScanScope 
 
 export default function PartialRouteResultsPage() {
   const { t } = useTranslation()
-  const { search, updateSearch } = useGlobalSearch()
+  const { search, setSearch, updateSearch } = useGlobalSearch()
   const { date, operatorId, lineNumber, routeKey } = search
   const [hour, setHour] = useState<ScanScope['hour']>(8)
   const [running, setRunning] = useState(false)
@@ -250,8 +250,21 @@ export default function PartialRouteResultsPage() {
       getRoutesAsync(date, date, operatorId ?? undefined, lineNumber ?? undefined, signal),
     enabled: !!operatorId && !!lineNumber,
   })
-  const routes = routesQuery.data ?? []
+  const routes = routesQuery.isPlaceholderData ? [] : (routesQuery.data ?? [])
   const selectedRoute = routes.find((route) => route.key === routeKey)
+  const routeReady =
+    routesQuery.isSuccess && !routesQuery.isFetching && !routesQuery.isPlaceholderData
+  useEffect(() => {
+    if (!routeReady || !operatorId || !lineNumber || !routeKey || selectedRoute) return
+    setSearch((current) =>
+      current.date === date &&
+      current.operatorId === operatorId &&
+      current.lineNumber === lineNumber &&
+      current.routeKey === routeKey
+        ? { ...current, routeKey: null, rideTime: null }
+        : current,
+    )
+  }, [date, operatorId, lineNumber, routeKey, selectedRoute, routeReady, setSearch])
   const clear = () => {
     setResult(undefined)
     setError(false)
@@ -259,13 +272,20 @@ export default function PartialRouteResultsPage() {
     setProgress(undefined)
   }
   const updateDate = (next: CivilDate | null) => {
-    if (next) {
+    if (next && next !== date) {
       clear()
-      updateSearch({ date: next, routeKey: null, rideTime: null })
+      updateSearch({ date: next, rideTime: null })
     }
   }
   async function startScan() {
-    if (!selectedRoute || running || controllerRef.current || date >= todayCivilDate()) return
+    if (
+      !selectedRoute ||
+      !routeReady ||
+      running ||
+      controllerRef.current ||
+      date >= todayCivilDate()
+    )
+      return
     const scope = { date, route: selectedRoute, hour }
     const controller = new AbortController()
     controllerRef.current = controller
@@ -335,7 +355,7 @@ export default function PartialRouteResultsPage() {
             <RouteSelector
               routes={routes}
               routeKey={routeKey ?? undefined}
-              disabled={running || !lineNumber || routesQuery.isFetching}
+              disabled={running || !lineNumber || !routeReady}
               setRouteKey={(key) => {
                 clear()
                 updateSearch({ routeKey: key ?? null, rideTime: null })
@@ -368,7 +388,7 @@ export default function PartialRouteResultsPage() {
         <Stack direction="row" spacing={1}>
           <Button
             variant="contained"
-            disabled={!selectedRoute || running || date >= todayCivilDate()}
+            disabled={!selectedRoute || !routeReady || running || date >= todayCivilDate()}
             onClick={() => void startScan()}>
             {t('partial_results_scan')}
           </Button>
