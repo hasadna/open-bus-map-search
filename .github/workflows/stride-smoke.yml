@@ -1,0 +1,50 @@
+name: Stride API Smoke
+
+on:
+  schedule:
+    - cron: '27 7 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/stride-smoke.yml'
+      - 'scripts/stride-smoke.js'
+      - 'scripts/stride-smoke.test.js'
+      - '.env'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline-tests:
+    name: Smoke script unit tests (offline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: node --test scripts/stride-smoke.test.js
+
+  live:
+    name: Bounded live API smoke checks
+    if: github.event_name != 'pull_request' && github.repository == 'hasadna/open-bus-map-search' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: offline-tests
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Check both public backends
+        shell: bash
+        run: node scripts/stride-smoke.js | tee -a "$GITHUB_STEP_SUMMARY"
