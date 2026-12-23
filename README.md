@@ -118,6 +118,7 @@ We’ve hidden a few fun surprises in the [web app](https://open-bus-map-search.
     <tr>
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/RoeeSivan"><img src="https://avatars.githubusercontent.com/u/187408008?v=4&size=100" width="100px" height="100px" alt="Roee Sivan"/><br /><sub><b>Roee Sivan</b></sub></a><br /><a href="#code-RoeeSivan" title="Code">💻</a></td>
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/Chinmay4353"><img src="https://avatars.githubusercontent.com/u/150279320?v=4&size=100" width="100px" height="100px" alt="Chinmay Nagap"/><br /><sub><b>Chinmay Nagap</b></sub></a><br /><a href="#code-Chinmay4353" title="Code">💻</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/agamrafaeli"><img src="https://avatars.githubusercontent.com/u/691860?v=4&size=100" width="100px" height="100px" alt="Agam Rafaeli"/><br /><sub><b>Agam Rafaeli</b></sub></a><br /><a href="#code-agamrafaeli" title="Code">💻</a></td>
     </tr>
   </tbody>
 </table>
