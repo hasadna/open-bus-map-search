@@ -78,6 +78,68 @@ describe('detectPartialRoute', () => {
     expect(detectPartialRoute(g, plan, NOW)).toEqual({ status: 'insufficient', reason: 'gps' })
   })
 
+  it('rejects physically impossible motion of about 444 metres per second', () => {
+    const moving = group([0, 1, 2, 3, 4, 5])
+    moving.positions = moving.positions.map((point, i) => ({
+      ...point,
+      recordedAtTime: START + i * 1000,
+    }))
+    expect(detectPartialRoute(moving, plan, NOW)).toEqual({ status: 'insufficient', reason: 'gps' })
+    // The same geometry at plausible timestamps remains assessable.
+    expect(detectPartialRoute(group([0, 1, 2, 3, 4, 5]), plan, NOW)).toMatchObject({
+      status: 'review',
+      end: { unobservedCount: 2 },
+    })
+  })
+
+  it('rejects arrival before the previous departure, but permits equal times', () => {
+    const invalid = plan.map((stop, i) =>
+      i === 2 ? { ...stop, departureTime: new Date(START + 4 * MINUTE) } : stop,
+    )
+    expect(detectPartialRoute(group([2, 3, 4, 5]), invalid, NOW)).toEqual({
+      status: 'insufficient',
+      reason: 'plan',
+    })
+    const equal = plan.map((stop, i) =>
+      i === 2 ? { ...stop, departureTime: new Date(START + 3 * MINUTE) } : stop,
+    )
+    expect(detectPartialRoute(group([2, 3, 4, 5]), equal, NOW)).toMatchObject({ status: 'review' })
+  })
+
+  it('abstains on overlapping circular endpoints, including interior-only traces', () => {
+    // Rehovot Egged line 15, route ref 11650, has distinct terminal stop codes
+    // 36099 and 36488 but their actual planned locations are ~54m apart. The
+    // interior path below is synthetic, not a claim about either observed ride.
+    const circle: [number, number][] = [
+      [31.892163, 34.785009],
+      [31.895, 34.785009],
+      [31.898, 34.785009],
+      [31.898, 34.788],
+      [31.895, 34.788],
+      [31.892, 34.788],
+      [31.892, 34.7865],
+      [31.892432, 34.785488],
+    ]
+    const circular = plan.map((stop, i) => ({
+      ...stop,
+      gtfsStopLat: circle[i][0],
+      gtfsStopLon: circle[i][1],
+    }))
+    const trace = (indices: number[]) => {
+      const g = group(indices)
+      g.positions = g.positions.map((point, i) => ({ ...point, loc: circle[indices[i]] }))
+      return g
+    }
+    expect(detectPartialRoute(trace([0, 1, 2, 3, 4, 5, 6, 7]), circular, NOW)).toEqual({
+      status: 'insufficient',
+      reason: 'circular',
+    })
+    expect(detectPartialRoute(trace([2, 3, 4, 5]), circular, NOW)).toEqual({
+      status: 'insufficient',
+      reason: 'circular',
+    })
+  })
+
   it('rejects an incomplete or mismatched plan', () => {
     expect(detectPartialRoute(group([2, 3, 4, 5]), plan.slice(1), NOW)).toMatchObject({
       status: 'insufficient',

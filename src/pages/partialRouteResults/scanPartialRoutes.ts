@@ -1,6 +1,7 @@
 import type { SiriRideWithRelatedPydanticModel } from '@hasadna/open-bus-api-client'
 import { uniqBy } from 'es-toolkit/compat'
 import { GTFS_API, SIRI_API } from 'src/api/apiConfig'
+import { strideLiteApiBasePath } from 'src/api/strideLite'
 import { israelDayBounds, parseIsraelLocalDatetime, toIsraelTimezone } from 'src/dayjs'
 import type { BusRoute } from 'src/model/busRoute'
 import type { CivilDate } from 'src/model/time/civilDate'
@@ -15,6 +16,11 @@ import {
   exactGtfsRideId,
   type PartialRouteResult,
 } from 'src/pages/singleLineMap/partialRouteDetection'
+import {
+  journeyLinkDate,
+  newestSeenSnapshotForLinking,
+  unlinkedReason,
+} from 'src/pages/singleLineMap/partialRouteLinkStatus'
 import {
   boundedPeerFetcher,
   type FetchContextRows,
@@ -68,21 +74,31 @@ async function inspectRide(
   signal: AbortSignal,
   now: number,
   fetchPeers: FetchContextRows,
+  readLinkWatermark: () => Promise<string | null>,
 ): Promise<PeerScreenResult> {
   const { route, date, hour } = scope
   const scheduled = ride.scheduledStartTime?.getTime()
   const window = scanWindow(date, hour)
   if (
     !id(ride.id) ||
-    !id(ride.gtfsRideId) ||
-    ride.gtfsRideGtfsRouteId === undefined ||
-    !route.routeIds.includes(ride.gtfsRideGtfsRouteId) ||
     ride.siriRouteLineRef !== route.lineRef ||
     String(ride.siriRouteOperatorRef) !== route.operatorId ||
     scheduled === undefined ||
     !Number.isFinite(scheduled) ||
     scheduled < window.start.valueOf() ||
-    scheduled >= window.end.valueOf() ||
+    scheduled >= window.end.valueOf()
+  )
+    return unknown('plan')
+
+  if (ride.gtfsRideId == null) {
+    const watermark = journeyLinkDate(ride.journeyRef) ? await readLinkWatermark() : null
+    signal.throwIfAborted()
+    return unknown(unlinkedReason(ride.journeyRef, watermark))
+  }
+  if (
+    !id(ride.gtfsRideId) ||
+    ride.gtfsRideGtfsRouteId === undefined ||
+    !route.routeIds.includes(ride.gtfsRideGtfsRouteId) ||
     scheduled !== ride.gtfsRideStartTime?.getTime()
   )
     return unknown('plan')
@@ -136,7 +152,7 @@ async function inspectRide(
 }
 
 /** Explicitly bounded SIRI assignment scan, NOT a census of planned rides or enforcement.
- * One ride-list request + max 2 requests per examined row + at most 18 cached context queries (peer locations and hourly national snapshots), at most 2 in flight.
+ * One ride-list request + max 2 requests per examined row + at most 18 cached context queries (peer locations and hourly national snapshots) + at most one Lite status query for unlinked journeys; at most 2 in flight.
  * Unknown/error rows stay in the denominator of returned assignments, never treated as compliant.
  */
 export async function scanPartialRoutes(
@@ -162,6 +178,9 @@ export async function scanPartialRoutes(
   const truncated = rides.length >= RIDE_SCAN_LIMIT
   const selected = rides.slice(0, RIDE_SCAN_LIMIT)
   const fetchPeers = boundedPeerFetcher(signal)
+  const basePath = strideLiteApiBasePath()
+  let linkWatermark: Promise<string | null> | undefined
+  const readLinkWatermark = () => (linkWatermark ??= newestSeenSnapshotForLinking(signal, basePath))
   let next = 0
   let checked = 0
   const rows: ScanRow[] = Array.from({ length: selected.length })
@@ -173,7 +192,7 @@ export async function scanPartialRoutes(
       const ride = selected[index]
       let result: ScanRow['result']
       try {
-        result = await inspectRide(ride, scope, signal, now, fetchPeers)
+        result = await inspectRide(ride, scope, signal, now, fetchPeers, readLinkWatermark)
       } catch (error) {
         if (signal.aborted) throw error
         result = { status: 'error' }

@@ -73,6 +73,7 @@ const renderPanel = (
 }
 
 beforeEach(() => {
+  vi.stubEnv('VITE_STRIDE_LITE_API', '')
   snapshotsMock.mockReset()
   snapshotsMock.mockImplementation(({ snapshotIdPrefix }: { snapshotIdPrefix: string }) =>
     Promise.resolve(
@@ -112,6 +113,12 @@ beforeEach(() => {
   )
   stopsMock.mockReset()
   stopsMock.mockResolvedValue(plan)
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+  localStorage.clear()
 })
 
 describe('PartialRoutePanel', () => {
@@ -221,10 +228,113 @@ describe('PartialRoutePanel', () => {
         })),
       }
       renderPanel([unlinked], vi.fn(), { date: '2026-06-23', scheduledTime: hhmm })
-      expect(screen.getByText(i18n.t('partial_route_insufficient_plan'))).toBeInTheDocument()
+      expect(
+        screen.getByText(i18n.t('partial_route_insufficient_missing-link')),
+      ).toBeInTheDocument()
       expect(stopsMock).not.toHaveBeenCalled()
     },
   )
+
+  // Association-only regression: these two real Rehovot Egged line 15 circular
+  // departures had all GTFS linking IDs null on Stride Lite on Dec 23.
+  // The synthetic points below carry the real SIRI IDs/journey refs and the
+  // reported archive boundary IDs, but no real vehicle IDs or GPS trajectory.
+  const reviewedRides = [
+    {
+      time: '06:45',
+      id: 157590055,
+      journey: '2026-12-22-11237728',
+      first: 1313247163,
+      last: 1314108289,
+    },
+    {
+      time: '09:50',
+      id: 157615363,
+      journey: '2026-12-22-55364890',
+      first: 1314770168,
+      last: 1315062357,
+    },
+  ]
+  const reviewGroup = (r: (typeof reviewedRides)[number]): PositionGroup => {
+    const start = Date.parse(`2026-12-22T${r.time}:00+02:00`)
+    return {
+      ...group,
+      positions: [0, 1, 2, 3].map((i) => ({
+        loc: [31.892163 + i * 0.001, 34.785009],
+        color: 0,
+        recordedAtTime: start + i * 60_000,
+        point: {
+          siriRideId: r.id,
+          siriRideJourneyRef: r.journey,
+          siriRideVehicleRef: 'synthetic',
+          siriRouteOperatorRef: 3,
+          siriRouteLineRef: 11650,
+          siriRideScheduledStartTime: new Date(start),
+          siriRideFirstVehicleLocationId: r.first,
+          siriRideLastVehicleLocationId: r.last,
+        },
+      })),
+    }
+  }
+  const status = (watermark: string) =>
+    new Response(
+      JSON.stringify({
+        newest_snapshot: watermark,
+        newest_gtfs_date: '2026-12-23',
+        vehicle_locations: 1000,
+        refresh_tasks: 4,
+        refresh_tasks_failing: 0,
+      }),
+    )
+  it.each(reviewedRides)(
+    'explains pending eligibility for real line 15 $time when seen watermark is Dec 23',
+    async (r) => {
+      vi.stubEnv('VITE_STRIDE_LITE_API', 'https://stride-lite.example')
+      const fetchMock = vi.fn(() => Promise.resolve(status('2026/12/23/09/57')))
+      vi.stubGlobal('fetch', fetchMock)
+      renderPanel([reviewGroup(r)], vi.fn(), { date: '2026-12-22', scheduledTime: r.time })
+      expect(
+        await screen.findByText(i18n.t('partial_route_insufficient_pending-link')),
+      ).toBeInTheDocument()
+      expect(stopsMock).not.toHaveBeenCalled()
+      expect(peersMock).not.toHaveBeenCalled()
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    },
+  )
+  it('does not claim processing is complete or pending merely because seen watermark advanced', async () => {
+    vi.stubEnv('VITE_STRIDE_LITE_API', 'https://stride-lite.example')
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(status('2026/12/24/00/00'))),
+    )
+    const r = reviewedRides[0]
+    renderPanel([reviewGroup(r)], vi.fn(), { date: '2026-12-22', scheduledTime: r.time })
+    expect(
+      await screen.findByText(i18n.t('partial_route_insufficient_missing-link')),
+    ).toBeInTheDocument()
+    expect(stopsMock).not.toHaveBeenCalled()
+  })
+  it('shows missing association, not pending, if the status request fails', async () => {
+    vi.stubEnv('VITE_STRIDE_LITE_API', 'https://stride-lite.example')
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('offline'))),
+    )
+    const r = reviewedRides[1]
+    renderPanel([reviewGroup(r)], vi.fn(), { date: '2026-12-22', scheduledTime: r.time })
+    expect(
+      await screen.findByText(i18n.t('partial_route_insufficient_missing-link')),
+    ).toBeInTheDocument()
+    expect(stopsMock).not.toHaveBeenCalled()
+  })
+  it('never checks Lite status for production Stride or an unlinked extra journey', () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const r = reviewedRides[0]
+    renderPanel([reviewGroup(r)], vi.fn(), { date: '2026-12-22', scheduledTime: r.time })
+    expect(screen.getByText(i18n.t('partial_route_insufficient_missing-link'))).toBeInTheDocument()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
 
   it('refuses a linked trip if scheduled departure disagrees with the SIRI ride', async () => {
     stopsMock.mockResolvedValue(

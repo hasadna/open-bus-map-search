@@ -3,10 +3,17 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { GTFS_API } from 'src/api/apiConfig'
+import { isStrideLiteSelected, strideLiteApiBasePath } from 'src/api/strideLite'
 import { toIsraelTimezone } from 'src/dayjs'
 import type { CivilDate } from 'src/model/time/civilDate'
 import type { PositionGroup } from 'src/pages/components/map-related/map-types'
 import { detectPartialRoute, exactGtfsRideId } from './partialRouteDetection'
+import {
+  journeyLinkDate,
+  newestSeenSnapshotForLinking,
+  unlinkedAssociation,
+  unlinkedReason,
+} from './partialRouteLinkStatus'
 import {
   boundedPeerFetcher,
   MAX_PEER_REQUESTS_PER_RIDE,
@@ -41,6 +48,20 @@ function RideReview({
       toIsraelTimezone(scheduled).format('YYYY-MM-DD') === date &&
       toIsraelTimezone(scheduled).format('HH:mm') === scheduledTime
     )
+  })
+  const unlinked = unlinkedAssociation(group.positions)
+  const basePath = strideLiteApiBasePath()
+  const shouldCheckLink =
+    matchingSelection &&
+    !!unlinked &&
+    !!journeyLinkDate(unlinked.journeyRef) &&
+    isStrideLiteSelected()
+  const linkStatusQuery = useQuery({
+    queryKey: ['partial-route-link-watermark', basePath],
+    enabled: shouldCheckLink,
+    staleTime: 30_000,
+    retry: false,
+    queryFn: ({ signal }) => newestSeenSnapshotForLinking(signal, basePath),
   })
   const { data, isPending, isError } = useQuery({
     queryKey: ['partial-route-plan', rideId],
@@ -90,7 +111,15 @@ function RideReview({
   })
   let content
   if (!matchingSelection || rideId === undefined) {
-    content = <Alert severity="info">{t('partial_route_insufficient_plan')}</Alert>
+    if (shouldCheckLink && linkStatusQuery.isPending) {
+      content = <Typography variant="body2">{t('partial_route_link_loading')}</Typography>
+    } else {
+      const reason =
+        matchingSelection && unlinked
+          ? unlinkedReason(unlinked.journeyRef, shouldCheckLink ? linkStatusQuery.data : null)
+          : 'plan'
+      content = <Alert severity="info">{t(`partial_route_insufficient_${reason}`)}</Alert>
+    }
   } else if (!group.rideArchiveComplete) {
     content = <Alert severity="info">{t('partial_route_insufficient_gps')}</Alert>
   } else if (isPending) {

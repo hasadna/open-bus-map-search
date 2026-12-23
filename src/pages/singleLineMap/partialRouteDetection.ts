@@ -5,6 +5,7 @@ import { distanceMeters } from 'src/pages/components/utils/gpsCoverage'
 const STOP_RADIUS_METERS = 100
 const SEPARATION_METERS = 300
 const MAX_GAP_MS = 3 * 60_000
+const MAX_SPEED_METERS_PER_SECOND = 40
 const END_GRACE_MS = 60 * 60_000
 const MIN_DISTINCT_MATCHES = 3
 const MIN_UNOBSERVED_STOPS = 2
@@ -25,7 +26,11 @@ export type PartialRouteCandidate = {
 }
 
 export type PartialRouteResult =
-  | { status: 'insufficient'; reason: 'plan' | 'unfinished' | 'gps' | 'ambiguous' }
+  | {
+      status: 'insufficient'
+      reason:
+        'plan' | 'pending-link' | 'missing-link' | 'unfinished' | 'gps' | 'ambiguous' | 'circular'
+    }
   | { status: 'endpoints-observed' }
   | {
       status: 'review'
@@ -97,7 +102,7 @@ function parsePlan(
   stops.sort((a, b) => a.sequence - b.sequence)
   if (
     stops.some(
-      (s, i) => i > 0 && (s.sequence <= stops[i - 1].sequence || s.time < stops[i - 1].time),
+      (s, i) => i > 0 && (s.sequence <= stops[i - 1].sequence || s.time < stops[i - 1].departure),
     )
   ) {
     return undefined
@@ -170,7 +175,14 @@ export function detectPartialRoute(
   if (
     !pings ||
     pings.length < 4 ||
-    pings.some((p, i) => i > 0 && p.t - pings[i - 1].t > MAX_GAP_MS)
+    pings.some((p, i) => {
+      if (i === 0) return false
+      const elapsed = p.t - pings[i - 1].t
+      return (
+        elapsed > MAX_GAP_MS ||
+        distanceMeters(p.loc, pings[i - 1].loc) / (elapsed / 1000) > MAX_SPEED_METERS_PER_SECOND
+      )
+    })
   ) {
     return { status: 'insufficient', reason: 'gps' }
   }
@@ -179,6 +191,13 @@ export function detectPartialRoute(
     pings.at(-1)!.t > stops.at(-1)!.time + END_GRACE_MS
   ) {
     return { status: 'insufficient', reason: 'ambiguous' }
+  }
+  // Circular or nearly coincident endpoints have overlapping matching radii.
+  // The same physical location may be the start or the end of the trip. Even
+  // a trace containing only unique interior stops is not sufficient to infer
+  // a missing start/end on this geometry without an unambiguous loop matcher.
+  if (distanceMeters(stops[0].loc, stops.at(-1)!.loc) <= 2 * STOP_RADIUS_METERS) {
+    return { status: 'insufficient', reason: 'circular' }
   }
   const hits = pings.map((p) =>
     stops.flatMap((stop, i) => (distanceMeters(p.loc, stop.loc) <= STOP_RADIUS_METERS ? [i] : [])),

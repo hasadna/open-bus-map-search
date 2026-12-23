@@ -100,6 +100,7 @@ const peerRows = ({
   ).flat()
 }
 beforeEach(() => {
+  vi.stubEnv('VITE_STRIDE_LITE_API', '')
   snapshots.mockReset()
   snapshots.mockImplementation(({ snapshotIdPrefix }: { snapshotIdPrefix: string }) =>
     Promise.resolve(
@@ -119,6 +120,12 @@ beforeEach(() => {
     Promise.resolve(q.siriRidesIds ? raw(Number(q.siriRidesIds)) : peerRows(q)),
   )
   stops.mockImplementation(({ gtfsRideIds }) => Promise.resolve(plan(Number(gtfsRideIds) - 1000)))
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+  localStorage.clear()
 })
 
 describe('bounded route scan', () => {
@@ -181,12 +188,72 @@ describe('bounded route scan', () => {
       'insufficient',
       'error',
     ])
+    expect(rows[1].result).toEqual({ status: 'insufficient', reason: 'missing-link' })
+    expect(rows[2].result).toEqual({ status: 'insufficient', reason: 'plan' })
     expect(rows[3].result).toEqual({ status: 'insufficient', reason: 'gps' })
     expect(stops).toHaveBeenCalledTimes(1)
     expect(pings.mock.calls.filter(([q]) => q.siriRidesIds).length).toBe(3)
     expect(
       pings.mock.calls.filter(([q]) => !q.siriRidesIds).length + snapshots.mock.calls.length,
     ).toBeLessThanOrEqual(18)
+  })
+  it('checks one Lite seen watermark for a real unlinked line 15 assignment and a synthetic neighbor', async () => {
+    vi.stubEnv('VITE_STRIDE_LITE_API', 'https://stride-lite.example')
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            newest_snapshot: '2026/12/23/09/57',
+            newest_gtfs_date: '2026-12-23',
+            vehicle_locations: 1000,
+            refresh_tasks: 4,
+            refresh_tasks_failing: 0,
+          }),
+        ),
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const realScope: ScanScope = {
+      ...scope,
+      date: civilDate('2026-12-22')!,
+      hour: 4,
+      route: {
+        ...scope.route,
+        lineNumber: '15',
+        lineRef: 11650,
+        mkt: '16015',
+        key: '16015-3-#',
+        direction: '3',
+        routeAlternative: '#',
+        routeIds: [10136610],
+      },
+    }
+    // The 06:45 real unlinked assignment and a synthetic nearby assignment
+    // exercise one shared status query without fabricating a time for the 09:50 ride.
+    rides.mockResolvedValue([
+      {
+        id: 157590055,
+        journeyRef: '2026-12-22-11237728',
+        scheduledStartTime: new Date('2026-12-22T06:45:00+02:00'),
+        siriRouteLineRef: 11650,
+        siriRouteOperatorRef: 3,
+      },
+      {
+        id: 900000001,
+        journeyRef: '2026-12-22-900000001',
+        scheduledStartTime: new Date('2026-12-22T07:50:00+02:00'),
+        siriRouteLineRef: 11650,
+        siriRouteOperatorRef: 3,
+      },
+    ])
+    const { rows } = await scanPartialRoutes(realScope, new AbortController().signal, vi.fn())
+    expect(rows.map((r) => r.result)).toEqual([
+      { status: 'insufficient', reason: 'pending-link' },
+      { status: 'insufficient', reason: 'pending-link' },
+    ])
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(stops).not.toHaveBeenCalled()
+    expect(pings).not.toHaveBeenCalled()
   })
   it('never checks more than 40 returned records and flags incomplete results', async () => {
     rides.mockResolvedValue(

@@ -142,21 +142,25 @@ const parseCoverageDay = (payload: unknown): StrideLiteCoverageDay => {
   }
 }
 
-const fetchJson = async (path: string): Promise<unknown> => {
+const fetchJson = async (path: string, signal?: AbortSignal): Promise<unknown> => {
   if (!isStrideLiteConfigured()) {
     throw new Error('No experimental API base URL is configured')
   }
-  const response = await fetch(`${strideLiteApiBasePath()}${path}`)
+  const url = `${strideLiteApiBasePath()}${path}`
+  const response = signal ? await fetch(url, { signal }) : await fetch(url)
   if (!response.ok) {
     throw new Error(`stride-lite ${path} answered ${response.status} ${response.statusText}`)
   }
   return response.json()
 }
 
+export const fetchStrideLiteStatus = async (signal?: AbortSignal): Promise<StrideLiteStatus> =>
+  parseStatus(await fetchJson('/status', signal))
+
 export const strideLiteStatusQueryOptions = () =>
   queryOptions({
     queryKey: ['strideLite', 'status', strideLiteApiBasePath()],
-    queryFn: async () => parseStatus(await fetchJson('/status')),
+    queryFn: () => fetchStrideLiteStatus(),
     retry: false,
     enabled: isStrideLiteConfigured(),
   })
