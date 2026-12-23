@@ -38,7 +38,7 @@ export type Density = 'gap' | 'sparse' | 'ok'
  */
 function sortedTimedPings(positions: Point[]): { t: number; loc: [number, number] }[] {
   const sorted = positions
-    .filter((p) => (p.recordedAtTime ?? 0) > 0)
+    .filter((p) => Number.isFinite(p.recordedAtTime) && (p.recordedAtTime ?? 0) > 0)
     .map((p) => ({ t: p.recordedAtTime as number, loc: p.loc }))
     .sort((a, b) => a.t - b.t)
   // Equal timestamps are now adjacent — drop every ping whose time matches its predecessor.

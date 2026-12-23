@@ -8,18 +8,20 @@ export function normalizeScheduledTime(raw?: string): string | undefined {
   if (!raw) return undefined
 
   const normalized = raw.replace(/-/g, ':')
-  const match = normalized.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/)
+  const match = normalized.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/)
   if (!match) return undefined
 
   const hour = Number(match[1])
   const minute = Number(match[2])
+  const second = Number(match[3] ?? 0)
   if (
     Number.isNaN(hour) ||
     Number.isNaN(minute) ||
     hour < 0 ||
     hour > 23 ||
     minute < 0 ||
-    minute > 59
+    minute > 59 ||
+    second > 59
   ) {
     return undefined
   }
