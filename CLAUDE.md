@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file is the shared guidance for coding agents working in this repository, including Claude Code (claude.ai/code).
 
 ## Project Overview
 
@@ -28,6 +28,7 @@ npm run test:unit:ci     # Run Vitest with coverage report
 npm run test:e2e         # Run Playwright e2e tests
 npm run test:e2e:ui      # Run Playwright with interactive UI
 npm run test:e2e:visual  # Run visual regression tests (Applitools)
+npm run test:offline     # Run the non-visual suite in Docker without network access
 ```
 
 ### Storybook
@@ -72,7 +73,7 @@ npx playwright test --grep "test name pattern"
 
 The app communicates with two backend services via `@hasadna/open-bus-api-client`:
 
-1. **Stride API** (`process.env.VITE_STRIDE_API`):
+1. **Stride API** (production Stride or the experimental Stride Lite):
    - GTFS data (routes, stops, schedules)
    - SIRI real-time data (vehicle locations)
    - Aggregations for analytics
@@ -83,7 +84,13 @@ The app communicates with two backend services via `@hasadna/open-bus-api-client
    - Government transportation data
    - Complaint submissions
 
-API clients are configured in `src/api/apiConfig.ts` and consumed through service modules in `src/api/`.
+API clients are configured in `src/api/apiConfig.ts` and consumed through service modules in `src/api/`. The Stride endpoint is selected by [`src/api/strideLite.ts`](src/api/strideLite.ts); the checked-in configuration enables Stride Lite by default, unless the visitor opts out to production. The browser can override the Lite URL. Use the shared client configuration and backend selection helpers; do not hard-code a host or silently mix results across backends.
+
+#### Diagnosing Stride data
+
+- Identify the actual backend, date/time window and request parameters. For a data-dependent change, check both implementations: a recent date (possibly still being processed) and a mature historical control. Query the public API with bounded requests, examine the returned fields, and read the corresponding backend source. Start with [Stride API docs](https://open-bus-stride-api.hasadna.org.il/docs), [production ride-linking ETL](https://github.com/hasadna/open-bus-stride-etl/blob/main/open_bus_stride_etl/siri/update_rides_gtfs.py) and [Stride Lite](https://github.com/NoamGaash/stride-lite). Record the scope, row counts, missing fields and unexpected results. If a backend is unavailable, state what remains unverified.
+- Distinguish arriving data, enriched snapshots, and linked rides. Stride Lite's [`/status` query](https://github.com/NoamGaash/stride-lite/blob/main/api/src/status.ts) reports the latest **seen** snapshot, not the latest enriched snapshot. Its [GTFS linking SQL](https://github.com/NoamGaash/stride-lite/blob/main/ingest/gtfs-link.sql) currently gates a journey date `d` on GTFS for `d-1`, `d`, `d+1` and an enriched snapshot date of at least `d+2`. Verify the current implementation and distinguish the UTC snapshot date from the local departure date; a seen watermark can rule out eligibility but cannot prove processing completed. Do not expose a promised readiness time or assume an unlinked ride is mismatched just because it is old enough. The aggregate coverage counts do not establish whether a specific ride was linked.
+- Surrogate IDs can differ across the two implementations; scope candidate rides by operator, route/variant, date and departure time, and validate the exact stored journey association before comparing its GPS trace to a plan. Never silently guess a missing exact association from a nearby departure or merge separate vehicle assignments. Missing or ambiguous associations, truncated data, or invalid/sparse GPS are reasons to abstain, not proof of missed service. A healthy surrounding GPS feed cannot establish a missing vehicle's movements. For service assessments, distinguish observed, possible deviation and unknown; a GPS observation alone is not proof of service or a contractual violation.
 
 ### Project Structure
 
@@ -150,7 +157,7 @@ src/
 
 **API Path Aliasing**: Use `src/*` imports (configured in `tsconfig.json` and `vite.config.ts`) instead of relative paths.
 
-**Dates are calendar days, Israel time**: a ride belongs to the calendar day it departs on, exactly as the backend files it — a 00:30 departure sits on the next date.
+**UI dates are calendar days, Israel time**: a 00:30 departure sits on the next calendar date. Backend journey dates and UTC snapshot dates may differ; use the appropriate date for each API contract.
 
 ### Testing Strategy
 
@@ -167,6 +174,10 @@ Vitest and Storybook files are co-located with the source they cover, under `src
 Everything Playwright lives under `tests/` — `*.spec.ts` specs alongside their helpers
 (`utils.ts`, `SelectorsModel.ts`), page objects (`test_pages/`), and HAR fixtures.
 
+- Live API checks belong in diagnosis, not deterministic CI regressions. Capture small, privacy-safe real-data shapes or derived fixtures and document the source, date, query, and adaptations. The existing [HAR matcher](tests/utils.ts) intentionally serves both Stride hosts from the same fixtures; that is not evidence that their recent data or enrichment behavior is identical. Explicitly test backend differences when they matter.
+- For trip/stop inference, cover the applicable failure cases: missing or delayed GTFS links, distinct duplicate assignments, incomplete or conflicting GPS, impossible movement, circular/overlapping termini, non-monotonic stop chronology, and date/time boundaries. Assert that insufficient evidence stays unknown. Exercise both a valid and invalid case; reproduce the failing regression against the pre-fix implementation when fixing a bug.
+- UI or API-facing changes need entry-point coverage, not only isolated helper tests. Run the relevant Vitest and Playwright cases, lint and build; report skipped checks and their reasons. `npm run test:offline` (Docker) is the full non-visual offline suite; see [Validate CI](.github/workflows/validate.yaml) for the checks used in CI.
+
 ### Internationalization (i18n)
 
 - Translation keys are defined in `src/locale/`
@@ -176,10 +187,10 @@ Everything Playwright lives under `tests/` — `*.spec.ts` specs alongside their
 
 ### Environment Variables
 
-A checked-in `.env` already points these at the production APIs, so the app runs with
-no extra setup. Create `.env.local` only to override them locally (git-ignored):
+The checked-in [`.env`](.env) points to production services and enables the experimental Stride Lite backend, so the app runs with no extra configuration. Create `.env.local` only to override them locally (git-ignored):
 
-- `VITE_STRIDE_API` - Stride API base URL
+- `VITE_STRIDE_API` - production Stride API base URL
+- `VITE_STRIDE_LITE_API` - experimental Stride Lite API base URL (preferred if configured and not opted out)
 - `VITE_BACKEND_API` - Backend API base URL
 
 ## Development Workflow
@@ -193,7 +204,8 @@ no extra setup. Create `.env.local` only to override them locally (git-ignored):
    - Type checking (TypeScript)
    - Unit tests (Vitest with coverage)
    - Build succeeds
-4. PR title must follow conventional commit format
+4. PR title must follow conventional commit format.
+5. Follow [CONTRIBUTING.md](CONTRIBUTING.md) for repository access and review conventions. Complete the [PR template](.github/pull_request_template.md), with screenshots for UI changes. For API-facing changes, document endpoints, relevant input/output fields, assumptions/limits, tests and anything not verified.
 
 ### Common Issues
 
@@ -221,10 +233,10 @@ Install IDE plugins for ESLint, Prettier, and Stylelint. Enable "Format on Save"
 
 ## Working guardrails
 
-Six guardrails that override the instinct to sound complete. In CI (the `@claude` action) they are enforced as hard rules via `.github/claude-diagnosis-protocol.md`.
+Guardrails that override the instinct to sound complete. In CI (the `@claude` action) they are enforced as hard rules via `.github/claude-diagnosis-protocol.md`.
 
 1. **Verify empirically.** Every claim about code/data/behavior must trace to something you read or ran **this session** — no `file:line`, function, endpoint, or "the backend does X" from recall. Think you found the bug or the fix? Reproduce it (run the test, a throwaway snippet, or query the live API) and show it. If you must state something unverified, label it **"Hypothesis (unverified)"** — never dress a guess as a finding, and never invent a mechanism to fit a symptom.
-2. **Work the whole stack.** The frontend is one layer; the API and backends are open-source under `hasadna` and the data is queryable live (the checked-in `.env` hits production). For a suspected data bug, query the live API and read the backend source (`open-bus-stride-api`, the ETL repos) instead of guessing — and if the cause is upstream, say so and name the repo/file rather than papering over it in React.
+2. **Work the whole stack.** The frontend is one layer; both Stride implementations and the ETL are open source and their data is queryable live (see Diagnosing Stride data above). For a suspected data bug, query the relevant live API and read its backend source instead of guessing — and if the cause is upstream, say so and name the repo/file rather than papering over it in React.
 3. **Don't add legacy.** We're migrating off Ant Design to MUI, and styled-components is gone. Don't introduce new antd or styled-components; use the MUI counterpart.
 4. **No unverified translations.** Don't add AI-generated Arabic or Russian translations you can't directly verify (reliable source or a speaker). If unverifiable, leave the string in English/Hebrew and flag it for a human.
 5. **Reuse, don't reinvent.** If the repo already has a helper/hook/convention for the thing, use it or match it; deviate only with a stated reason it's genuinely better.
