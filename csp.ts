@@ -10,7 +10,12 @@
  */
 export const CSP_DIRECTIVES: Record<string, string[]> = {
   'default-src': ["'self'"],
-  'script-src': ["'self'", 'https://www.google-analytics.com', 'https://www.googletagmanager.com'],
+  'script-src': [
+    "'self'",
+    "'wasm-unsafe-eval'",
+    'https://www.google-analytics.com',
+    'https://www.googletagmanager.com',
+  ],
   'style-src': ["'self'"],
   'style-src-elem': ["'self'", "'unsafe-inline'"],
   'img-src': [

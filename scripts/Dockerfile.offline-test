@@ -14,6 +14,7 @@ RUN npm install -g npm@11
 
 # Install npm dependencies
 COPY package*.json ./
+COPY scripts/fetch-duckdb-extensions.js scripts/
 RUN npm ci
 
 # The test run has no network, so the browser must already be in the image.

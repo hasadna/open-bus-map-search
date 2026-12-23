@@ -204,7 +204,7 @@ jobs:
         run: docker run -d --name app --network isolated ${{ env.DOCKER_APP_IMAGE_NAME }}:${{ env.DOCKER_APP_IMAGE_TAG }}
       - name: Resolve runner image ref
         id: runner-image
-        run: echo "ref=$RUNNER_IMAGE_NAME:$(cat package-lock.json scripts/Dockerfile.offline-test | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        run: echo "ref=$RUNNER_IMAGE_NAME:$(cat package-lock.json scripts/Dockerfile.offline-test scripts/fetch-duckdb-extensions.js | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       # Best-effort: an unreachable registry only costs the build below its cache hit.
       - name: Log in to GHCR
         continue-on-error: true

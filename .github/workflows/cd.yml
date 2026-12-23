@@ -69,7 +69,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RUNNER_IMAGE_NAME: 'ghcr.io/hasadna/open-bus-map-search/offline-test-deps'
         run: |
-          ref="$RUNNER_IMAGE_NAME:$(cat package-lock.json scripts/Dockerfile.offline-test | sha256sum | cut -c1-16)"
+          ref="$RUNNER_IMAGE_NAME:$(cat package-lock.json scripts/Dockerfile.offline-test scripts/fetch-duckdb-extensions.js | sha256sum | cut -c1-16)"
           echo "${GITHUB_TOKEN}" | docker login ghcr.io -u hasadna --password-stdin
           if docker manifest inspect "$ref" >/dev/null 2>&1; then
             echo "$ref is already published"
