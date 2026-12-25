@@ -3,6 +3,8 @@ import { uniqBy } from 'es-toolkit/compat'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { SIRI_API } from 'src/api/apiConfig'
 import { getRoutesAsync, getRoutesByLineRef, getStopsForRouteAsync } from 'src/api/gtfsService'
+import { getSingleLineMapLocations } from 'src/api/singleLineMap'
+import { strideApiBasePath, strideBackend } from 'src/api/strideLite'
 import { israelDayBounds, toIsraelTimezone } from 'src/dayjs'
 import { BusRoute } from 'src/model/busRoute'
 import { type CivilDate } from 'src/model/time/civilDate'
@@ -17,6 +19,13 @@ import {
   normalizeStartTimeToken,
   parseStartTimeToken,
 } from 'src/pages/components/utils/startTimeUtils'
+
+const rideCacheOptions = {
+  staleTime: 5 * 60_000,
+  gcTime: 15 * 60_000,
+  refetchOnMount: true,
+  meta: { memoryOnly: true },
+}
 
 interface UseSingleLineDataOptions {
   operatorId?: string
@@ -37,13 +46,11 @@ export const useSingleLineData = ({
   onRouteKeyChange,
   onRideTimeChange,
 }: UseSingleLineDataOptions) => {
-  const [routes, setRoutes] = useState<BusRoute[] | undefined>()
-  const [options, setOptions] = useState<{ value: string; label: string }[]>([])
-  const [rideIdsByToken, setRideIdsByToken] = useState<Map<string, number[]>>(new Map())
-  const [vehicleRefById, setVehicleRefById] = useState<Map<number, string>>(new Map())
-  const [positionGroups, setPositionGroups] = useState<PositionGroup[]>([])
-  const [locationsAreLoading, setLocationsAreLoading] = useState(false)
-  const [optionsAreLoading, setOptionsAreLoading] = useState(false)
+  const searchKey = JSON.stringify([operatorId, lineNumber, date])
+  const [routeResult, setRouteResult] = useState<{ searchKey: string; routes: BusRoute[] }>()
+  const routes = routeResult?.searchKey === searchKey ? routeResult.routes : undefined
+  const backend = strideBackend()
+  const basePath = strideApiBasePath()
   const [error, setError] = useState<string>()
   const startTime = useMemo(() => normalizeStartTimeToken(rideTime ?? undefined), [rideTime])
 
@@ -63,7 +70,7 @@ export const useSingleLineData = ({
 
   useEffect(() => {
     if (!operatorId || !lineNumber) {
-      setRoutes(undefined)
+      setRouteResult(undefined)
       setError(undefined)
       onRouteKeyChange?.(null)
       onRideTimeChange?.(null)
@@ -74,12 +81,16 @@ export const useSingleLineData = ({
 
     getRoutesAsync(date, date, operatorId, lineNumber, controller.signal)
       .then((routes) => {
-        setRoutes(routes)
+        if (controller.signal.aborted) return
+        setRouteResult({ searchKey, routes })
         setError(undefined)
       })
       .catch((err: unknown) => {
-        if ((err as { cause?: { name?: string } })?.cause?.name !== 'AbortError') {
-          setRoutes(undefined)
+        if (
+          !controller.signal.aborted &&
+          (err as { cause?: { name?: string } })?.cause?.name !== 'AbortError'
+        ) {
+          setRouteResult(undefined)
           onRouteKeyChange?.(null)
           setError(err instanceof Error ? err.message : 'Failed to fetch routes')
         }
@@ -88,7 +99,7 @@ export const useSingleLineData = ({
     return () => {
       controller.abort()
     }
-  }, [operatorId, lineNumber, date, onRouteKeyChange, onRideTimeChange])
+  }, [operatorId, lineNumber, date, searchKey, onRouteKeyChange, onRideTimeChange])
 
   const selectedRoute = useMemo(() => {
     return routes?.find((route) => route.key === (routeKey ?? undefined))
@@ -101,129 +112,133 @@ export const useSingleLineData = ({
 
   const parsedStartTime = useMemo(() => parseStartTimeToken(startTime), [startTime])
 
-  const selectedRideIdsKey = useMemo(
-    () => (startTime ? (rideIdsByToken.get(startTime) ?? []).join(',') : ''),
-    [startTime, rideIdsByToken],
+  const departures = useQuery({
+    queryKey: [
+      'single-line-departures',
+      backend,
+      basePath,
+      selectedRoute?.lineRef,
+      operatorId,
+      date,
+    ],
+    enabled: !!selectedRoute?.lineRef,
+    ...rideCacheOptions,
+    queryFn: ({ signal }) =>
+      SIRI_API.siriRidesListGet(
+        {
+          siriRouteLineRefs: selectedRoute?.lineRef?.toString(),
+          siriRouteOperatorRefs: operatorId,
+          scheduledStartTimeFrom: dayStart.toDate(),
+          scheduledStartTimeTo: dayEnd.subtract(1, 'millisecond').toDate(),
+          orderBy: 'scheduled_start_time asc',
+          limit: 500,
+        },
+        { signal },
+      ),
+  })
+
+  const ridesByTime = useMemo(() => {
+    const groups = new Map<
+      string,
+      Map<
+        string,
+        {
+          vehicleRef: string
+          scheduledStartTime: Date
+          durationMinutes?: number
+          routeLongName?: string
+          routeShortName?: string
+        }
+      >
+    >()
+    for (const ride of departures.data ?? []) {
+      if (
+        !ride.scheduledStartTime ||
+        !Number.isFinite(+ride.scheduledStartTime) ||
+        !ride.vehicleRef ||
+        ride.id == null
+      )
+        continue
+      const time = toIsraelTimezone(ride.scheduledStartTime).format('HH:mm')
+      let group = groups.get(time)
+      if (!group) {
+        group = new Map()
+        groups.set(time, group)
+      }
+      group.set(String(ride.id), {
+        vehicleRef: ride.vehicleRef,
+        scheduledStartTime: ride.scheduledStartTime,
+        durationMinutes: ride.durationMinutes,
+        routeLongName: ride.gtfsRouteRouteLongName,
+        routeShortName: ride.gtfsRouteRouteShortName,
+      })
+    }
+    return groups
+  }, [departures.data])
+
+  const options = useMemo(
+    () =>
+      Array.from(ridesByTime, ([time, group]) => {
+        const first = group.values().next().value!
+        const details: string[] = []
+        if (first.routeLongName) {
+          const [start, end] = routeStartEnd(first.routeLongName)
+          details.push(`${first.routeShortName} - ${start} ⇄ ${end}`)
+        }
+        if (group.size > 1) details.push(`${group.size} vehicles`)
+        return { value: time, label: details.length ? `${time} (${details.join(', ')})` : time }
+      }),
+    [ridesByTime],
   )
 
-  // Fetch departure list for the dropdown, grouping double trips into one entry
-  useEffect(() => {
-    // Clear the previous day's ride mapping synchronously (before the async
-    // refetch) so the pings effect below can't fire with stale, other-date
-    // siri_ride ids while a ride-time token is still selected across a date change.
-    setOptions([])
-    setRideIdsByToken(new Map())
-    setVehicleRefById(new Map())
-    if (!selectedRoute?.lineRef) {
-      setOptionsAreLoading(false)
-      return
+  const selectedRides = startTime ? ridesByTime.get(startTime) : undefined
+  const rideIds = Array.from(selectedRides?.keys() ?? [])
+  // Allow early and delayed departures and extend the window for longer rides.
+  const hourMs = 3_600_000
+  const selected = Array.from(selectedRides?.values() ?? [])
+  const from = Math.min(...selected.map((ride) => +ride.scheduledStartTime - 2 * hourMs))
+  const to = Math.max(
+    ...selected.map(
+      (ride) =>
+        +ride.scheduledStartTime +
+        Math.max(6 * hourMs, (ride.durationMinutes ?? 0) * 60_000 + 2 * hourMs),
+    ),
+  )
+  const locations = useQuery({
+    queryKey: ['single-line-locations', backend, basePath, rideIds, from, to],
+    queryFn: ({ signal }) =>
+      getSingleLineMapLocations(backend, rideIds, new Date(from), new Date(to), signal),
+    enabled: rideIds.length > 0,
+    ...rideCacheOptions,
+  })
+
+  const positionGroups = useMemo<PositionGroup[]>(() => {
+    if (!locations.data || !selectedRides) return []
+    const byId = new Map<string, typeof locations.data>()
+    for (const location of locations.data) {
+      const id = String(location.siriRideId)
+      const group = byId.get(id)
+      if (group) group.push(location)
+      else byId.set(id, [location])
     }
-    const controller = new AbortController()
-    setOptionsAreLoading(true)
-    SIRI_API.siriRidesListGet(
-      {
-        siriRouteLineRefs: selectedRoute?.lineRef?.toString(),
-        siriRouteOperatorRefs: operatorId,
-        scheduledStartTimeFrom: dayStart.toDate(),
-        // ...To is inclusive server-side, so step back off the exclusive day end.
-        scheduledStartTimeTo: dayEnd.subtract(1, 'millisecond').toDate(),
-        orderBy: 'scheduled_start_time asc',
-        limit: 500,
-      },
-      { signal: controller.signal },
-    )
-      .then((rides) => {
-        const byTime = new Map<
-          string,
-          { id: number; vehicleRef: string; ride: (typeof rides)[0] }[]
-        >()
-        for (const ride of rides) {
-          if (!ride.scheduledStartTime || !ride.vehicleRef || !ride.id) continue
-          const key = toIsraelTimezone(ride.scheduledStartTime).format('HH:mm')
-          if (!byTime.has(key)) byTime.set(key, [])
-          byTime.get(key)!.push({ id: ride.id, vehicleRef: ride.vehicleRef, ride })
-        }
-
-        const idMap = new Map<string, number[]>()
-        const vehMap = new Map<number, string>()
-        const opts: { value: string; label: string }[] = []
-
-        byTime.forEach((group, key) => {
-          idMap.set(
-            key,
-            group.map((g) => g.id),
-          )
-          group.forEach((g) => vehMap.set(g.id, g.vehicleRef))
-          const routeLongName = group[0].ride.gtfsRouteRouteLongName
-          const [start, end] = routeLongName ? routeStartEnd(routeLongName) : []
-          const routePart = routeLongName
-            ? `${group[0].ride.gtfsRouteRouteShortName} - ${start} ⇄ ${end}`
-            : undefined
-          const label =
-            group.length === 1
-              ? routePart
-                ? `${key} (${routePart})`
-                : key
-              : routePart
-                ? `${key} (${routePart}, ${group.length} vehicles)`
-                : `${key} (${group.length} vehicles)`
-          opts.push({ value: key, label })
-        })
-
-        setOptions(opts)
-        setRideIdsByToken(idMap)
-        setVehicleRefById(vehMap)
-      })
-      .catch((err) => {
-        if (err?.name !== 'AbortError') console.error(err)
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setOptionsAreLoading(false)
-      })
-    return () => controller.abort()
-  }, [selectedRoute?.lineRef, operatorId, dayStart, dayEnd])
-
-  // Fetch location pings for the selected ride(s), one group per vehicle
-  useEffect(() => {
-    const rideIds = selectedRideIdsKey ? selectedRideIdsKey.split(',').map(Number) : []
-    if (!rideIds.length) {
-      setPositionGroups([])
-      return
-    }
-    setLocationsAreLoading(true)
-    Promise.all(
-      rideIds.map((rideId, idx) =>
-        SIRI_API.siriVehicleLocationsListGet({
-          siriRidesIds: rideId.toString(),
-          // siri_vehicle_location is sorted by time on the backend, so without a window a
-          // single ride is looked for across the whole history. A day either side keeps
-          // rides that cross midnight and late readings.
-          recordedAtTimeFrom: dayStart.subtract(1, 'day').toDate(),
-          recordedAtTimeTo: dayEnd.add(1, 'day').toDate(),
-          // Israel bounding box — drops null/zero-coordinate and stray pings at the API level
-          latGreaterOrEqual: 29.0,
-          latLowerOrEqual: 33.5,
-          lonGreaterOrEqual: 34.0,
-          lonLowerOrEqual: 36.3,
-          orderBy: 'recorded_at_time asc',
-          limit: 10000,
-          getCount: false,
-        }).then((data) => ({
-          color: ROUTE_COLORS[idx % ROUTE_COLORS.length],
-          label: vehicleIDFormat(vehicleRefById.get(rideId)) ?? String(idx + 1),
-          vehicleRef: vehicleRefById.get(rideId),
-          positions: uniqBy(data, locationFixKey).map(toPoint),
-        })),
-      ),
-    )
-      .then(setPositionGroups)
-      .catch(console.error)
-      .finally(() => setLocationsAreLoading(false))
-  }, [selectedRideIdsKey, vehicleRefById, dayStart, dayEnd])
+    return Array.from(selectedRides, ([id, ride], idx) => {
+      const pings = (byId.get(id) ?? []).map((location) => ({
+        ...location,
+        siriRideVehicleRef: location.siriRideVehicleRef ?? ride.vehicleRef,
+        siriRideScheduledStartTime: location.siriRideScheduledStartTime ?? ride.scheduledStartTime,
+      }))
+      return {
+        color: ROUTE_COLORS[idx % ROUTE_COLORS.length],
+        label: vehicleIDFormat(ride.vehicleRef) ?? String(idx + 1),
+        vehicleRef: ride.vehicleRef,
+        positions: uniqBy(pings, locationFixKey).map(toPoint),
+      }
+    })
+  }, [locations.data, selectedRides])
 
   // Fetch planned stops for the black polyline
   const stopsQuery = useQuery({
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const scheduledTime = parsedStartTime?.scheduledTime
       const scheduledLine = parsedStartTime?.lineRef
       const [hour, minute] = scheduledTime ? scheduledTime.split(':').map(Number) : [0, 0]
@@ -232,12 +247,12 @@ export const useSingleLineData = ({
       if (selectedRoute?.routeIds && selectedRoute.routeIds.length > 0) {
         routeIds = selectedRoute.routeIds
       } else if (scheduledLine && operatorId) {
-        routeIds = (await getRoutesByLineRef(operatorId, scheduledLine, date)).map(
+        routeIds = (await getRoutesByLineRef(operatorId, scheduledLine, date, signal)).map(
           (route) => route.id,
         )
       }
       if (!routeIds || routeIds.length === 0) return []
-      return await getStopsForRouteAsync(routeIds, rideStartTime)
+      return await getStopsForRouteAsync(routeIds, rideStartTime, signal)
     },
     // Key on the resolved route ids (not the date-stable lineRef): during a date
     // change the previous date's route is briefly still selected, and fetching
@@ -249,6 +264,8 @@ export const useSingleLineData = ({
       selectedRoute?.routeIds?.join(','),
       dayStart.valueOf(),
       parsedStartTime?.scheduledTime,
+      parsedStartTime?.lineRef,
+      operatorId,
     ],
     enabled: !!(selectedRoute?.routeIds?.length || parsedStartTime?.lineRef),
   })
@@ -258,8 +275,8 @@ export const useSingleLineData = ({
     plannedRouteStops: stopsQuery.data ?? [],
     options,
     startTime,
-    locationsAreLoading,
-    optionsAreLoading,
+    locationsAreLoading: locations.isFetching,
+    optionsAreLoading: departures.isFetching,
     routes,
     routeKey: routeKey ?? undefined,
     error,

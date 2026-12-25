@@ -2,8 +2,8 @@ import { applyStrideApiBasePath, STRIDE_API_CONFIG } from './apiConfig'
 import {
   isStrideLiteConfigured,
   isStrideLiteSelected,
+  setStrideBackend,
   setStrideLiteApiBasePath,
-  setStrideLiteOptedIn,
   shouldPersistQueries,
   strideApiBasePath,
   strideLiteApiBasePath,
@@ -32,20 +32,20 @@ describe('stride-lite opt-in', () => {
 
   test('a visitor who switched back to production stays there', () => {
     vi.stubEnv('VITE_STRIDE_LITE_API', 'https://stride-lite.example')
-    setStrideLiteOptedIn(false)
+    localStorage.setItem('strideLiteEnabled', 'false')
     expect(isStrideLiteSelected()).toBe(false)
     expect(strideApiBasePath()).toBe(PRODUCTION)
   })
 
   test('opting in alone does not move anyone off production either', () => {
     vi.stubEnv('VITE_STRIDE_LITE_API', '')
-    setStrideLiteOptedIn(true)
+    setStrideBackend('clickhouse')
     expect(strideApiBasePath()).toBe(PRODUCTION)
   })
 
   test('both gates open routes Stride calls to the experimental backend', () => {
     vi.stubEnv('VITE_STRIDE_LITE_API', 'https://stride-lite.example/')
-    setStrideLiteOptedIn(true)
+    setStrideBackend('clickhouse')
     expect(isStrideLiteSelected()).toBe(true)
     expect(strideApiBasePath()).toBe('https://stride-lite.example')
   })
@@ -55,7 +55,7 @@ describe('stride-lite opt-in', () => {
     setStrideLiteApiBasePath('https://runtime.example/api/')
     expect(strideLiteApiBasePath()).toBe('https://runtime.example/api')
     expect(isStrideLiteConfigured()).toBe(true)
-    setStrideLiteOptedIn(true)
+    setStrideBackend('clickhouse')
     expect(strideApiBasePath()).toBe('https://runtime.example/api')
   })
 
@@ -69,29 +69,29 @@ describe('stride-lite opt-in', () => {
 
   test('changing the runtime URL updates the shared API client config without a reload', () => {
     vi.stubEnv('VITE_STRIDE_LITE_API', '')
-    setStrideLiteOptedIn(false)
+    setStrideBackend('postgres')
     applyStrideApiBasePath('https://runtime.example')
     expect(STRIDE_API_CONFIG.basePath).toBe(PRODUCTION)
-    setStrideLiteOptedIn(true)
+    setStrideBackend('clickhouse')
     applyStrideApiBasePath()
     expect(STRIDE_API_CONFIG.basePath).toBe('https://runtime.example')
-    setStrideLiteOptedIn(false)
+    setStrideBackend('postgres')
     applyStrideApiBasePath()
     expect(STRIDE_API_CONFIG.basePath).toBe(PRODUCTION)
   })
 
   test('opting back out returns to production', () => {
     vi.stubEnv('VITE_STRIDE_LITE_API', 'https://stride-lite.example')
-    setStrideLiteOptedIn(true)
-    setStrideLiteOptedIn(false)
+    setStrideBackend('clickhouse')
+    setStrideBackend('postgres')
     expect(strideApiBasePath()).toBe(PRODUCTION)
   })
 
   test('nothing is kept across visits while the experimental backend is in use', () => {
     vi.stubEnv('VITE_STRIDE_LITE_API', 'https://stride-lite.example')
-    setStrideLiteOptedIn(false)
+    setStrideBackend('postgres')
     expect(shouldPersistQueries()).toBe(true)
-    setStrideLiteOptedIn(true)
+    setStrideBackend('clickhouse')
     expect(shouldPersistQueries()).toBe(false)
   })
 })

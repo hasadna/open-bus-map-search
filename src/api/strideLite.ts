@@ -41,25 +41,30 @@ export const setStrideLiteApiBasePath = (basePath: string): void => {
 
 export const isStrideLiteConfigured = (): boolean => strideLiteApiBasePath() !== ''
 
-export const isStrideLiteOptedIn = (): boolean => {
+export type StrideBackend = 'postgres' | 'clickhouse' | 'duckdb'
+const BACKEND_STORAGE_KEY = 'strideBackend'
+
+export const isBackendStorageKey = (key: string | null) =>
+  key === null || [API_BASE_PATH_STORAGE_KEY, OPT_IN_STORAGE_KEY, BACKEND_STORAGE_KEY].includes(key)
+
+export const strideBackend = (): StrideBackend => {
   try {
-    return localStorage.getItem(OPT_IN_STORAGE_KEY) !== 'false'
+    const selected = localStorage.getItem(BACKEND_STORAGE_KEY)
+    if (selected === 'duckdb' || selected === 'postgres') return selected
+    if (!selected && localStorage.getItem(OPT_IN_STORAGE_KEY) === 'false') return 'postgres'
+    return isStrideLiteConfigured() ? 'clickhouse' : 'postgres'
   } catch {
-    // Storage can throw (Safari private mode, a blocked third-party context); an
-    // experimental backend is not worth breaking the app's boot over.
-    return false
+    return 'postgres'
   }
 }
 
-export const isStrideLiteSelected = (): boolean => isStrideLiteConfigured() && isStrideLiteOptedIn()
-
-export const setStrideLiteOptedIn = (optedIn: boolean): void => {
-  localStorage.setItem(OPT_IN_STORAGE_KEY, String(optedIn))
+export const setStrideBackend = (backend: StrideBackend) => {
+  localStorage.setItem(BACKEND_STORAGE_KEY, backend)
 }
 
-/** The experimental backend is still being filled, so an answer it gives today can be
- *  wrong tomorrow, and none of its answers may resurface after switching back. */
-export const shouldPersistQueries = (): boolean => !isStrideLiteSelected()
+export const isStrideLiteSelected = () => strideBackend() === 'clickhouse'
+
+export const shouldPersistQueries = () => strideBackend() === 'postgres'
 
 /** Which Stride base path the api-client should be built against. */
 export const strideApiBasePath = (): string =>

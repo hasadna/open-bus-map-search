@@ -1,21 +1,37 @@
 import ScienceIcon from '@mui/icons-material/ScienceTwoTone'
 import { useTranslation } from 'react-i18next'
-import { isStrideLiteConfigured } from 'src/api/strideLite'
-import { useStrideLiteOptIn } from 'src/hooks/useStrideLiteOptIn'
+import { useStrideBackend } from 'src/hooks/useStrideLiteOptIn'
+
+const backendNames = {
+  postgres: 'PostgreSQL',
+  clickhouse: 'ClickHouse',
+  duckdb: 'DuckDB',
+}
+
+const iconColors = {
+  postgres: 'inherit',
+  clickhouse: 'primary',
+  duckdb: 'warning',
+} as const
 
 export const StrideLiteButton = () => {
   const { t } = useTranslation()
-  const { optedIn, setOptedIn } = useStrideLiteOptIn()
-  if (!isStrideLiteConfigured()) return null
-  const label = optedIn ? t('strideLite.header_opt_out') : t('strideLite.header_opt_in')
+  const { backend, setBackend, configured } = useStrideBackend()
+  const nextBackend = {
+    postgres: configured ? 'clickhouse' : 'duckdb',
+    clickhouse: 'duckdb',
+    duckdb: 'postgres',
+  } as const
+  const label = `${t('strideLite.backend_switch_label')}: ${backendNames[backend]}`
+
   return (
     <button
+      type="button"
       className="header-link"
-      onClick={() => setOptedIn(!optedIn)}
+      onClick={() => setBackend(nextBackend[backend])}
       aria-label={label}
-      aria-pressed={optedIn}
       title={label}>
-      <ScienceIcon fontSize="inherit" color={optedIn ? 'primary' : 'inherit'} />
+      <ScienceIcon fontSize="inherit" color={iconColors[backend]} />
     </button>
   )
 }

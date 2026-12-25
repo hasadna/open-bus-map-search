@@ -7,6 +7,7 @@ import type { SiriVehicleLocationWithRelatedPydanticModel } from '@hasadna/open-
 import { uniqBy } from 'es-toolkit/compat'
 import { useEffect, useState } from 'react'
 import { SIRI_API } from 'src/api/apiConfig'
+import { strideBackend } from 'src/api/strideLite'
 import dayjs from 'src/dayjs'
 import { locationFixKey } from 'src/pages/components/map-related/map-types'
 
@@ -54,17 +55,19 @@ class LocationObservable {
 
   async #loadData(querys: VehicleLocationQuery) {
     try {
+      const stopAfterShortPage = strideBackend() === 'duckdb'
       let offset = 0
-      for (let i = 1; this.loading; i++) {
+      while (this.loading) {
         const data = await fetchWithQueue(querys, offset)
-        if (!data || data.length === 0) {
-          this.loading = false
-          this.#notifyObservers({ finished: true })
-        } else {
+        if (data?.length) {
           this.data = [...this.data, ...data]
           this.#notifyObservers(data)
-          offset += LIMIT
         }
+        if (!data?.length || (stopAfterShortPage && data.length < LIMIT)) {
+          this.loading = false
+          this.#notifyObservers({ finished: true })
+        }
+        offset += LIMIT
       }
     } catch (error) {
       console.error('Failed to load vehicle locations:', error)

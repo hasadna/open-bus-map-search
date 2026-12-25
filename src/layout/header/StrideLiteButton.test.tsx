@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { ReactGA } from 'src/analytics'
-import { isStrideLiteSelected } from 'src/api/strideLite'
+import { shouldPersistQueries } from 'src/api/strideLite'
 import { StrideLiteButton } from './StrideLiteButton'
 
 afterEach(() => {
@@ -17,18 +17,19 @@ const renderButton = (client = new QueryClient()) =>
   )
 
 describe('StrideLiteButton', () => {
-  test('opts this browser out and back in, forgetting what the other backend answered', () => {
+  test('cycles through all three backends and clears the previous backend data', () => {
     vi.stubEnv('VITE_STRIDE_LITE_API', 'https://stride-lite.example')
     const client = new QueryClient()
     client.setQueryData(['gtfs_routes'], [{ id: 1 }])
     renderButton(client)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Stop using the experimental API' }))
-    expect(isStrideLiteSelected()).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: /ClickHouse/ }))
+    expect(screen.getByRole('button', { name: /DuckDB/ })).toBeInTheDocument()
     expect(client.getQueryData(['gtfs_routes'])).toBeUndefined()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Use the experimental API' }))
-    expect(isStrideLiteSelected()).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: /DuckDB/ }))
+    fireEvent.click(screen.getByRole('button', { name: /PostgreSQL/ }))
+    expect(screen.getByRole('button', { name: /ClickHouse/ })).toBeInTheDocument()
   })
 
   test('reports each switch to analytics, naming the backend switched to', () => {
@@ -36,17 +37,23 @@ describe('StrideLiteButton', () => {
     const event = vi.spyOn(ReactGA, 'event').mockImplementation(() => {})
     renderButton()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Stop using the experimental API' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Use the experimental API' }))
+    fireEvent.click(screen.getByRole('button', { name: /ClickHouse/ }))
+    fireEvent.click(screen.getByRole('button', { name: /DuckDB/ }))
+    fireEvent.click(screen.getByRole('button', { name: /PostgreSQL/ }))
     expect(event.mock.calls).toEqual([
+      ['api_backend_switch', { api_backend: 'duckdb' }],
       ['api_backend_switch', { api_backend: 'production' }],
       ['api_backend_switch', { api_backend: 'stride-lite' }],
     ])
   })
 
-  test('is absent when no experimental API is configured', () => {
+  test('cycles between PostgreSQL and DuckDB when ClickHouse is unavailable', () => {
     vi.stubEnv('VITE_STRIDE_LITE_API', '')
     renderButton()
-    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /PostgreSQL/ }))
+    expect(screen.getByRole('button', { name: /DuckDB/ })).toBeInTheDocument()
+    expect(shouldPersistQueries()).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: /DuckDB/ }))
+    expect(screen.getByRole('button', { name: /PostgreSQL/ })).toBeInTheDocument()
   })
 })

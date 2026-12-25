@@ -1,5 +1,5 @@
 import type { SiriVelocityAggregationPydanticModel } from '@hasadna/open-bus-api-client'
-import { setStrideLiteOptedIn } from 'src/api/strideLite'
+import { setStrideBackend } from 'src/api/strideLite'
 import dayjs from 'src/dayjs'
 import { combineTiles, fetchAggregation, queryFn } from './useVelocityAggregationData'
 
@@ -26,7 +26,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   global.fetch = vi.fn()
-  setStrideLiteOptedIn(false)
+  setStrideBackend('postgres')
 })
 
 describe('velocity-aggregation source selection', () => {
@@ -52,7 +52,7 @@ describe('velocity-aggregation source selection', () => {
 
   it("past dates go to the experimental API, not production's cache, while it is in use", async () => {
     vi.stubEnv('VITE_STRIDE_LITE_API', 'https://stride-lite.example')
-    setStrideLiteOptedIn(true)
+    setStrideBackend('clickhouse')
     siriGet.mockResolvedValue([{ totalSampleCount: 10 }])
     try {
       await fetchAggregation(bounds, pastDate, zoom)

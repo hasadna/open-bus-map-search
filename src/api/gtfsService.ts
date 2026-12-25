@@ -1,4 +1,5 @@
 import { GTFS_API } from 'src/api/apiConfig'
+import { strideBackend } from 'src/api/strideLite'
 import dayjs from 'src/dayjs'
 import { BusRoute, fromGtfsRoute } from 'src/model/busRoute'
 import { BusStop, fromGtfsStop } from 'src/model/busStop'
@@ -47,24 +48,35 @@ export async function getRoutesAsync(
 export async function getStopsForRouteAsync(
   routeIds: number[],
   time: dayjs.Dayjs,
+  signal?: AbortSignal,
 ): Promise<BusStop[]> {
   const stops: BusStop[] = []
+  const useJoinedStops = strideBackend() === 'duckdb'
 
   for (const routeId of routeIds) {
-    const rides = await GTFS_API.gtfsRidesListGet({
-      gtfsRouteId: routeId,
-      startTimeFrom: time.subtract(1, 'day').second(0).millisecond(0).toDate(),
-      startTimeTo: time.add(1, 'day').second(0).millisecond(0).toDate(),
-      limit: 1,
-      orderBy: 'start_time',
-    })
+    signal?.throwIfAborted()
+    const rides = await GTFS_API.gtfsRidesListGet(
+      {
+        gtfsRouteId: routeId,
+        startTimeFrom: time.subtract(1, 'day').second(0).millisecond(0).toDate(),
+        startTimeTo: time.add(1, 'day').second(0).millisecond(0).toDate(),
+        limit: 1,
+        orderBy: 'start_time',
+      },
+      { signal },
+    )
+    signal?.throwIfAborted()
     if (rides.length === 0) {
       continue
     }
     const rideRepresentative = rides[0]
-    const rideStops = await GTFS_API.gtfsRideStopsListGet({
-      gtfsRideIds: rideRepresentative.id!.toString(),
-    })
+    const rideStops = await GTFS_API.gtfsRideStopsListGet(
+      {
+        gtfsRideIds: rideRepresentative.id!.toString(),
+      },
+      { signal },
+    )
+    signal?.throwIfAborted()
     await Promise.all(
       rideStops.map(async (rideStop) => {
         if (
@@ -73,7 +85,17 @@ export async function getStopsForRouteAsync(
         ) {
           return
         }
-        const stop = await GTFS_API.gtfsStopsGetGet({ id: rideStop.gtfsStopId })
+        const stop = await (useJoinedStops && rideStop.gtfsStopDate && rideStop.gtfsStopCode != null
+          ? {
+              id: rideStop.gtfsStopId,
+              date: rideStop.gtfsStopDate,
+              code: rideStop.gtfsStopCode,
+              lat: rideStop.gtfsStopLat,
+              lon: rideStop.gtfsStopLon,
+              name: rideStop.gtfsStopName,
+              city: rideStop.gtfsStopCity,
+            }
+          : GTFS_API.gtfsStopsGetGet({ id: rideStop.gtfsStopId }, { signal }))
         stops.push(fromGtfsStop(rideStop, stop, rideRepresentative))
       }),
     )

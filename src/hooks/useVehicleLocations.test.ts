@@ -10,6 +10,23 @@ vi.mock('src/api/apiConfig', () => ({
   SIRI_API: { siriVehicleLocationsListGet: apiMock },
 }))
 
+it('shows the last DuckDB page and finishes without requesting an empty page', async () => {
+  const previousBackend = localStorage.getItem('strideBackend')
+  localStorage.setItem('strideBackend', 'duckdb')
+  const location = { id: 'location-1', lat: 32, lon: 34 }
+  apiMock.mockReset().mockResolvedValueOnce([location]).mockResolvedValue([])
+  try {
+    const { result } = renderHook(() =>
+      useVehicleLocations({ from: 1_700_020_000_000, to: 1_700_020_060_000, splitMinutes: false }),
+    )
+    await waitFor(() => expect(result.current).toEqual({ locations: [location], isLoading: false }))
+    expect(apiMock).toHaveBeenCalledTimes(1)
+  } finally {
+    if (previousBackend === null) localStorage.removeItem('strideBackend')
+    else localStorage.setItem('strideBackend', previousBackend)
+  }
+})
+
 describe('useVehicleLocations - failed load is not cached as success', () => {
   beforeEach(() => {
     apiMock.mockReset()

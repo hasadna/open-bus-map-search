@@ -17,18 +17,24 @@ export interface QueryResult {
 
 let connection: Promise<AsyncDuckDBConnection> | undefined
 
-async function connect() {
-  const db = new AsyncDuckDB(new VoidLogger(), new Worker(workerUrl))
-  await db.instantiate(wasmUrl)
-  const conn = await db.connect()
-  const extensionRepository = new URL(
-    `${import.meta.env.BASE_URL}duckdb-extensions`,
-    window.location.href,
-  ).href
-  for (const statement of setupStatements(extensionRepository)) {
-    await conn.query(statement)
+export async function connect(terminal = true) {
+  const worker = new Worker(workerUrl)
+  try {
+    const db = new AsyncDuckDB(new VoidLogger(), worker)
+    await db.instantiate(wasmUrl)
+    const conn = await db.connect()
+    const extensionRepository = new URL(
+      `${import.meta.env.BASE_URL}duckdb-extensions`,
+      window.location.href,
+    ).href
+    for (const statement of setupStatements(extensionRepository, terminal)) {
+      await conn.query(statement)
+    }
+    return conn
+  } catch (error) {
+    worker.terminate()
+    throw error
   }
-  return conn
 }
 
 export function getConnection() {
