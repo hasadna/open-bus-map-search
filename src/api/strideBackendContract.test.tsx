@@ -14,8 +14,28 @@ import { civilDate } from 'src/model/time/civilDate'
 // camelCase mocks of its methods. IDs are deliberately different across backends.
 // A route/representative plan may be present before SIRI is linked to the exact trip.
 const day = civilDate('2026-12-22')!
-const departure = '2026-12-21T22:05:00Z' // 00:05 Israel time on the selected day
-const end = '2026-12-21T23:05:00Z'
+const winter = {
+  day,
+  departure: '2026-12-21T22:05:00Z',
+  end: '2026-12-21T23:05:00Z',
+  dayStart: '2026-12-21T22:00:00.000Z',
+  dayEnd: '2026-12-22T21:59:59.999Z',
+  locationsFrom: '2026-12-20T22:00:00.000Z',
+  locationsTo: '2026-12-23T22:00:00.000Z',
+  planFrom: '2026-12-20T22:05:00.000Z',
+  planTo: '2026-12-22T22:05:00.000Z',
+}
+const summer = {
+  day: civilDate('2026-07-15')!,
+  departure: '2026-07-14T21:05:00Z',
+  end: '2026-07-14T22:05:00Z',
+  dayStart: '2026-07-14T21:00:00.000Z',
+  dayEnd: '2026-07-15T20:59:59.999Z',
+  locationsFrom: '2026-07-13T21:00:00.000Z',
+  locationsTo: '2026-07-16T21:00:00.000Z',
+  planFrom: '2026-07-13T21:05:00.000Z',
+  planTo: '2026-07-15T21:05:00.000Z',
+}
 const liteUrl = 'https://stride-lite.example'
 const productionUrl = process.env.VITE_STRIDE_API!
 const cases = [
@@ -31,16 +51,37 @@ const cases = [
     plan: 304,
     link: 'omitted',
   },
+
+  {
+    name: 'Stride summer midnight',
+    lite: false,
+    route: 106,
+    ride: 206,
+    plan: 306,
+    link: 'linked',
+    timing: summer,
+  },
+  {
+    name: 'Stride Lite summer midnight',
+    lite: true,
+    route: 107,
+    ride: 207,
+    plan: 307,
+    link: 'linked',
+    timing: summer,
+  },
 ] as const
 
 function fixture(scenario: (typeof cases)[number]) {
   const { route, ride, plan, link } = scenario
+  const timing = 'timing' in scenario ? scenario.timing : winter
+  const { day, departure, end } = timing
   const linked = link === 'linked'
   const first = 401
   const last = 402
   // An unenriched assignment can also omit archive metadata altogether.
   const hasBounds = link !== 'omitted'
-  const journey = '2026-12-22-12345678'
+  const journey = day + '-12345678'
   const line = 123
   const operator = 3
   const routeName = 'Origin<->Destination-1'
@@ -115,8 +156,8 @@ function fixture(scenario: (typeof cases)[number]) {
     rawRoute,
     rawRide,
     rawPings: [
-      ping(first, '2026-12-21T22:06:00Z', 31.9),
-      ping(last, '2026-12-21T22:08:00Z', 31.91),
+      ping(first, new Date(Date.parse(departure) + 60_000).toISOString(), 31.9),
+      ping(last, new Date(Date.parse(departure) + 180_000).toISOString(), 31.91),
     ],
     planned,
     stop,
@@ -136,6 +177,8 @@ describe('Stride and Stride Lite HTTP contracts', () => {
     '$name: real single-line hook accepts available data without inventing trip links',
     async (scenario) => {
       const f = fixture(scenario)
+      const timing = 'timing' in scenario ? scenario.timing : winter
+      const { day, departure, end } = timing
       vi.stubEnv('VITE_STRIDE_LITE_API', liteUrl)
       setStrideLiteOptedIn(scenario.lite)
       applyStrideApiBasePath()
@@ -209,13 +252,13 @@ describe('Stride and Stride Lite HTTP contracts', () => {
         expect(query('/siri_rides/list')).toMatchObject({
           siri_route__line_refs: String(f.line),
           siri_route__operator_refs: String(f.operator),
-          scheduled_start_time_from: '2026-12-21T22:00:00.000Z',
-          scheduled_start_time_to: '2026-12-22T21:59:59.999Z',
+          scheduled_start_time_from: timing.dayStart,
+          scheduled_start_time_to: timing.dayEnd,
         })
         expect(query('/siri_vehicle_locations/list')).toMatchObject({
           siri_rides__ids: String(scenario.ride),
-          recorded_at_time_from: '2026-12-20T22:00:00.000Z',
-          recorded_at_time_to: '2026-12-23T22:00:00.000Z',
+          recorded_at_time_from: timing.locationsFrom,
+          recorded_at_time_to: timing.locationsTo,
           lat__greater_or_equal: '29',
           lat__lower_or_equal: '33.5',
           lon__greater_or_equal: '34',
@@ -223,10 +266,17 @@ describe('Stride and Stride Lite HTTP contracts', () => {
           order_by: 'recorded_at_time asc',
           limit: '10000',
         })
-        expect(query('/gtfs_rides/list')).toMatchObject({ gtfs_route_id: String(scenario.route) })
+        expect(query('/gtfs_rides/list')).toMatchObject({
+          gtfs_route_id: String(scenario.route),
+          start_time_from: timing.planFrom,
+          start_time_to: timing.planTo,
+          limit: '1',
+          order_by: 'start_time',
+        })
         expect(query('/gtfs_ride_stops/list')).toMatchObject({
           gtfs_ride_ids: String(scenario.plan),
         })
+        expect(query('/gtfs_stops/get').id).toBe(String(f.stop.id))
         // Read the raw SIRI ride contract as well: an archive may already have
         // first/last IDs and duration even while no exact trip link is available.
         const rides = await SIRI_API.siriRidesListGet({ siriRouteLineRefs: String(f.line) })
