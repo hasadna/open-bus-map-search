@@ -76,6 +76,7 @@ const SingleLineMapPage = () => {
 
   const {
     positionGroups,
+    refreshPositions,
     locationsAreLoading,
     optionsAreLoading,
     options,
@@ -247,11 +248,13 @@ const SingleLineMapPage = () => {
         showNavigationButtons
         focusTarget={focusTarget}
       />
-      {startTime && !locationsAreLoading && !optionsAreLoading && (
+      {startTime && !optionsAreLoading && (
         <PartialRoutePanel
           positionGroups={positionGroups}
           routeIds={routes?.find((route) => route.key === routeKey)?.routeIds ?? []}
           date={date}
+          positionsRefreshing={locationsAreLoading}
+          onRefreshPositions={refreshPositions}
           scheduledTime={parseStartTimeToken(startTime)?.scheduledTime ?? ''}
           onFocusPing={focusLocation}
         />

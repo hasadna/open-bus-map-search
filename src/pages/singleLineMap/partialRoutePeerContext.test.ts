@@ -106,6 +106,71 @@ describe('partial route independent peer check', () => {
       totalBuckets: scope.buckets.length,
     })
   })
+  it.each(['start', 'end'] as const)(
+    'requires endpoint-local peers for the missing %s',
+    async (side) => {
+      const endpoint = { ...stop(0), loc: [32.1, 34.8] as [number, number] }
+      const interior = { ...stop(2), loc: [32.172, 34.8] as [number, number] }
+      const observed = side === 'start' ? interior : { ...interior, time: t, departure: t }
+      const missing =
+        side === 'start'
+          ? endpoint
+          : { ...endpoint, time: t + 2 * minute, departure: t + 2 * minute }
+      const target = {
+        ...candidate,
+        observedStop: observed,
+        point: { t: observed.time, loc: observed.loc },
+        unobservedStops: [missing],
+      }
+      const targetScope = peerScope(group, side, target)!
+      const movingAt = (lat: number) =>
+        targetScope.buckets.flatMap((bucket) =>
+          [200, 201].flatMap((line, j) =>
+            [0, 1].map((k) => ({
+              siriRideId: j + 20,
+              siriRideVehicleRef: 'peer' + j,
+              siriRouteLineRef: line,
+              siriRouteOperatorRef: 3,
+              recordedAtTime: new Date(bucket.start + k * minute),
+              lat: lat + k * 0.001,
+              lon: 34.8,
+            })),
+          ),
+        )
+      const raw = {
+        status: 'review' as const,
+        start: side === 'start' ? target : null,
+        end: side === 'end' ? target : null,
+      }
+      const evaluate = (lat: number) =>
+        screenPeerContext(
+          group,
+          raw,
+          {
+            peers: (req) =>
+              Promise.resolve(
+                movingAt(lat).filter(
+                  (row) =>
+                    row.recordedAtTime >= req.recordedAtTimeFrom! &&
+                    row.recordedAtTime <= req.recordedAtTimeTo!,
+                ),
+              ),
+            snapshots: (hour) => Promise.resolve(snapshots(hour)),
+          },
+          new AbortController().signal,
+        )
+      expect(await evaluate(32.172)).toMatchObject({
+        status: 'insufficient',
+        context: {
+          [side]: { evidence: { status: 'insufficient', snapshotHealth: { status: 'supported' } } },
+        },
+      })
+      expect(await evaluate(32.1)).toMatchObject({
+        status: 'review',
+        context: { [side]: { evidence: { status: 'supported' } } },
+      })
+    },
+  )
   it('does not label a sharply reduced peer count relative to healthy flanks as supported', () => {
     const flanks = rowsFor([0, scope.buckets.length - 1])
     const more = Array.from({ length: 4 }, (_, i) =>
@@ -283,6 +348,72 @@ describe('partial route independent peer check', () => {
       },
     })
   })
+  it.each(['start', 'end'] as const)(
+    'reserves the short boundary before a long %s, independently of side',
+    async (longSide) => {
+      const long =
+        longSide === 'start'
+          ? { ...candidate, point: { ...candidate.point, t: t + 45 * minute } }
+          : {
+              ...candidate,
+              observedStop: stop(0),
+              unobservedStops: [stop(1), stop(2)],
+              point: { ...candidate.point, t: t - 40 * minute },
+            }
+      const short =
+        longSide === 'start'
+          ? {
+              ...candidate,
+              observedStop: stop(0),
+              point: { t, loc: stop(0).loc },
+              unobservedStops: [stop(1), stop(2)],
+            }
+          : candidate
+      const raw = {
+        status: 'review' as const,
+        start: longSide === 'start' ? long : short,
+        end: longSide === 'end' ? long : short,
+      }
+      const shortSide = longSide === 'start' ? 'end' : 'start'
+      api.mockImplementation((req: { recordedAtTimeFrom: Date; recordedAtTimeTo: Date }) => {
+        const localScope = peerScope(group, shortSide, short)!
+        return Promise.resolve(
+          localScope.buckets
+            .flatMap((bucket) =>
+              [200, 201].flatMap((line, j) =>
+                [0, 1].map((k) => ({
+                  siriRideId: j + 20,
+                  siriRideVehicleRef: 'v' + j,
+                  siriRouteLineRef: line,
+                  siriRouteOperatorRef: 3,
+                  recordedAtTime: new Date(bucket.start + k * minute),
+                  lat: localScope.locations[0][0] + k * 0.001,
+                  lon: 34.8,
+                })),
+              ),
+            )
+            .filter(
+              (row) =>
+                row.recordedAtTime >= req.recordedAtTimeFrom &&
+                row.recordedAtTime <= req.recordedAtTimeTo,
+            ),
+        )
+      })
+      snapshotApi.mockImplementation((req: { snapshotIdPrefix: string }) =>
+        Promise.resolve(snapshots(req.snapshotIdPrefix)),
+      )
+      const signal = new AbortController().signal
+      const result = await screenPeerContext(group, raw, boundedPeerFetcher(signal, 6), signal)
+      expect(result).toMatchObject({
+        status: 'review',
+        context: {
+          [shortSide]: { evidence: { status: 'supported' } },
+          [longSide]: { evidence: { status: 'insufficient', budgetExhausted: true } },
+        },
+      })
+      expect(api.mock.calls.length + snapshotApi.mock.calls.length).toBeLessThanOrEqual(6)
+    },
+  )
   it('shares hourly snapshot cache and budget across all boundary queries', async () => {
     snapshotApi.mockImplementation(({ snapshotIdPrefix }: { snapshotIdPrefix: string }) =>
       Promise.resolve(snapshots(snapshotIdPrefix)),

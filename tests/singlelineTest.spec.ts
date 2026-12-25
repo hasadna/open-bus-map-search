@@ -241,12 +241,12 @@ test.describe('Single line page tests', () => {
         // line and one on another line operated by the same operator.
         await route.fulfill({
           json: Array.from({ length: 5 }, (_, i) =>
-            [0, 1].map((j) => ({
-              id: 1000 + i * 2 + j,
+            [0, 1, 2, 3].map((j) => ({
+              id: 1000 + i * 4 + j,
               recorded_at_time: new Date(from + i * minute).toISOString(),
-              lat: 32.058 + (i % 2) * 0.001,
+              lat: 32.05 + (j >= 2 ? 0.028 : 0) + (i % 2) * 0.001,
               lon: 34.81,
-              siri_route__line_ref: lineRef + j,
+              siri_route__line_ref: lineRef + (j % 2),
               siri_route__operator_ref: operatorRef,
               siri_ride__id: siriRideId + j + 100,
               siri_ride__vehicle_ref: String(9991000 + j),

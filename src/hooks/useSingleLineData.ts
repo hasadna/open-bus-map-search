@@ -44,6 +44,11 @@ export const useSingleLineData = ({
   const [options, setOptions] = useState<{ value: string; label: string }[]>([])
   const [rideIdsByToken, setRideIdsByToken] = useState<Map<string, number[]>>(new Map())
   const [vehicleRefById, setVehicleRefById] = useState<Map<number, string>>(new Map())
+  const [positionRefresh, setPositionRefresh] = useState(0)
+  const refreshPositions = useCallback(() => {
+    setLocationsAreLoading(true)
+    setPositionRefresh((n) => n + 1)
+  }, [])
   const [positionResult, setPositionResult] = useState<{ key: string; groups: PositionGroup[] }>()
   const [locationsAreLoading, setLocationsAreLoading] = useState(false)
   const [optionsAreLoading, setOptionsAreLoading] = useState(false)
@@ -244,7 +249,7 @@ export const useSingleLineData = ({
         if (!controller.signal.aborted) setLocationsAreLoading(false)
       })
     return () => controller.abort()
-  }, [selectedRideIdsKey, vehicleRefById, dayStart, dayEnd, positionKey])
+  }, [selectedRideIdsKey, vehicleRefById, dayStart, dayEnd, positionKey, positionRefresh])
 
   // Fetch planned stops for the black polyline
   const stopsQuery = useQuery({
@@ -280,6 +285,7 @@ export const useSingleLineData = ({
 
   return {
     positionGroups,
+    refreshPositions,
     plannedRouteStops: stopsQuery.data ?? [],
     options,
     startTime,

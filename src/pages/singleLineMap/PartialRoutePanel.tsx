@@ -1,13 +1,13 @@
 import { Alert, Button, Card, Stack, Typography } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { GTFS_API } from 'src/api/apiConfig'
 import { isStrideLiteSelected, strideLiteApiBasePath } from 'src/api/strideLite'
 import { toIsraelTimezone } from 'src/dayjs'
 import type { CivilDate } from 'src/model/time/civilDate'
 import type { PositionGroup } from 'src/pages/components/map-related/map-types'
-import { detectPartialRoute, exactGtfsRideId } from './partialRouteDetection'
+import { detectPartialRoute, END_GRACE_MS, exactGtfsRideId } from './partialRouteDetection'
 import {
   journeyLinkDate,
   newestSeenSnapshotForLinking,
@@ -16,7 +16,7 @@ import {
 } from './partialRouteLinkStatus'
 import {
   boundedPeerFetcher,
-  MAX_PEER_REQUESTS_PER_RIDE,
+  type FetchContextRows,
   screenPeerContext,
 } from './partialRoutePeerContext'
 
@@ -28,6 +28,8 @@ interface PartialRoutePanelProps {
   routeIds: number[]
   date: CivilDate
   scheduledTime: string
+  positionsRefreshing?: boolean
+  onRefreshPositions?: () => void
   onFocusPing?: (location: [number, number]) => void
 }
 
@@ -37,9 +39,15 @@ function RideReview({
   date,
   scheduledTime,
   onFocusPing,
-}: Omit<PartialRoutePanelProps, 'positionGroups'> & { group: PositionGroup }) {
+  onRefreshPositions,
+  positionsRefreshing,
+  fetchContext,
+}: Omit<PartialRoutePanelProps, 'positionGroups'> & {
+  group: PositionGroup
+  fetchContext: FetchContextRows
+}) {
   const { t } = useTranslation()
-  const [now] = useState(Date.now)
+  const [now, setNow] = useState(Date.now)
   const rideId = exactGtfsRideId(group.positions)
   const matchingSelection = group.positions.every((position) => {
     const scheduled = position.point?.siriRideScheduledStartTime
@@ -97,20 +105,49 @@ function RideReview({
       ? data
       : []
   const rawResult = detectPartialRoute(group, plan, now)
+  // Recheck only at the detector's actual grace deadline; a refreshed trace
+  // may extend the deadline. Hide stale positions while the parent reloads.
+  const graceDeadline =
+    Math.max(
+      ...plan.map((row) => new Date(row.gtfsRideEndTime!).getTime()),
+      ...group.positions.map((position) => position.recordedAtTime ?? Infinity),
+    ) + END_GRACE_MS
+  useEffect(() => {
+    if (
+      rawResult.status !== 'insufficient' ||
+      rawResult.reason !== 'unfinished' ||
+      !Number.isFinite(graceDeadline)
+    )
+      return
+    const timeout = setTimeout(
+      () => {
+        onRefreshPositions?.()
+        setNow(Date.now())
+      },
+      Math.max(0, graceDeadline - Date.now()),
+    )
+    return () => clearTimeout(timeout)
+  }, [
+    rawResult.status,
+    rawResult.status === 'insufficient' ? rawResult.reason : undefined,
+    graceDeadline,
+    onRefreshPositions,
+  ])
   const contextQuery = useQuery({
-    queryKey: ['partial-route-peer-context', group.positions[0]?.point?.siriRideId, rawResult],
-    enabled: matchingSelection && rawResult.status === 'review',
+    queryKey: [
+      'partial-route-peer-context',
+      basePath,
+      group.positions[0]?.point?.siriRideId,
+      rawResult,
+    ],
+    enabled: !positionsRefreshing && matchingSelection && rawResult.status === 'review',
     retry: false,
-    queryFn: ({ signal }) =>
-      screenPeerContext(
-        group,
-        rawResult,
-        boundedPeerFetcher(signal, MAX_PEER_REQUESTS_PER_RIDE),
-        signal,
-      ),
+    queryFn: ({ signal }) => screenPeerContext(group, rawResult, fetchContext, signal),
   })
   let content
-  if (!matchingSelection || rideId === undefined) {
+  if (positionsRefreshing) {
+    content = <Typography variant="body2">{t('partial_route_loading')}</Typography>
+  } else if (!matchingSelection || rideId === undefined) {
     if (shouldCheckLink && linkStatusQuery.isPending) {
       content = <Typography variant="body2">{t('partial_route_link_loading')}</Typography>
     } else {
@@ -163,10 +200,12 @@ function RideReview({
                     : t(`partial_route_${side}_uncertain`)}
                 </Typography>
                 <Typography variant="body2">
-                  {t(`partial_route_peer_${evidence.peerStatus ?? evidence.status}`, {
-                    covered: evidence.supportedBuckets,
-                    total: evidence.totalBuckets,
-                  })}
+                  {evidence.budgetExhausted
+                    ? t('partial_route_peer_budget_exhausted')
+                    : t(`partial_route_peer_${evidence.peerStatus ?? evidence.status}`, {
+                        covered: evidence.supportedBuckets,
+                        total: evidence.totalBuckets,
+                      })}
                 </Typography>
                 {evidence.snapshotHealth && (
                   <Typography variant="body2">
@@ -201,6 +240,26 @@ function RideReview({
 /** Experimental per-ride review; never uses the representative planned polyline. */
 export function PartialRoutePanel({ positionGroups, ...props }: PartialRoutePanelProps) {
   const { t } = useTranslation()
+  const selection = [
+    props.date,
+    props.scheduledTime,
+    props.routeIds.join(','),
+    strideLiteApiBasePath(),
+  ].join(':')
+  const pool = useMemo(() => {
+    const controller = new AbortController()
+    return { controller, fetch: boundedPeerFetcher(controller.signal), active: 0 }
+  }, [selection])
+  // Deferred cleanup permits React StrictMode's immediate setup replay.
+  useEffect(() => {
+    pool.active++
+    return () => {
+      pool.active--
+      queueMicrotask(() => {
+        if (pool.active === 0) pool.controller.abort()
+      })
+    }
+  }, [pool])
   if (!positionGroups.length || !props.routeIds.length) return null
   return (
     <Card variant="outlined" sx={{ mt: 2, p: 2 }}>
@@ -210,7 +269,12 @@ export function PartialRoutePanel({ positionGroups, ...props }: PartialRoutePane
           {t('partial_route_description')}
         </Typography>
         {positionGroups.map((group, i) => (
-          <RideReview key={group.positions[0]?.point?.siriRideId ?? i} group={group} {...props} />
+          <RideReview
+            key={group.positions[0]?.point?.siriRideId ?? i}
+            group={group}
+            fetchContext={pool.fetch}
+            {...props}
+          />
         ))}
       </Stack>
     </Card>

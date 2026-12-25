@@ -88,13 +88,13 @@ const peerRows = ({
 }) => {
   const start = recordedAtTimeFrom!.getTime()
   return Array.from({ length: Math.ceil((recordedAtTimeTo!.getTime() - start) / 60_000) }, (_, i) =>
-    [200, 201].map((line, j) => ({
+    [200, 201, 200, 201].map((line, j) => ({
       siriRideId: j + 100,
       siriRideVehicleRef: String(j + 100),
       siriRouteLineRef: line,
       siriRouteOperatorRef: 3,
       recordedAtTime: new Date(start + i * 60_000),
-      lat: 32.112 + (i % 2) * 0.001,
+      lat: 32.1 + (j >= 2 ? 0.028 : 0) + (i % 2) * 0.001,
       lon: 34.8,
     })),
   ).flat()

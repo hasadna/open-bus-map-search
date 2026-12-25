@@ -95,6 +95,7 @@
   "partial_route_end_uncertain": "Possible early termination — GPS context inconclusive",
   "partial_route_peer_supported": "Local same-operator peers reported movement in all {{total}} five-minute intervals. A vehicle-specific reporting failure is still possible.",
   "partial_route_peer_possible_widespread_gap": "Possible wider reporting gap: peers were observed around the interval, but only {{covered}}/{{total}} intervals had adequate data.",
+  "partial_route_peer_budget_exhausted": "Not checked: shared context request limit reached.",
   "partial_route_peer_insufficient": "Not enough independent local GPS observations ({{covered}}/{{total}} intervals); no service inference.",
   "partial_route_snapshot_supported": "National snapshot archive: all {{total}} intervals passed the load and parsed-record count checks.",
   "partial_route_snapshot_possible_widespread_gap": "National snapshot archive: possible shared data loss ({{covered}}/{{total}} intervals passed).",
