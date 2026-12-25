@@ -1,7 +1,31 @@
 export const MAX_DISPLAYED_ROWS = 1000
 
-export const VEHICLE_LOCATIONS_VIEW = 'siri_vehicle_locations'
-const VEHICLE_LOCATIONS_FILES = 's3://databus-duckdb/transit_*.parquet'
+const BUCKET = 's3://databus-duckdb'
+const EVERY_DAY = '*/*/*.parquet'
+
+export const VIEWS = [
+  'gtfs_agency',
+  'gtfs_calendar',
+  'gtfs_ride',
+  'gtfs_ride_stop',
+  'gtfs_route',
+  'gtfs_routes',
+  'gtfs_stop',
+  'gtfs_stop_mot_id',
+  'gtfs_stop_times',
+  'gtfs_stops',
+  'gtfs_trips',
+  'siri_ride',
+  'siri_ride_durations',
+  'siri_ride_gtfs_ride',
+  'siri_ride_stop',
+  'siri_ride_stop_gtfs_stop',
+  'siri_route',
+  'siri_stop',
+  'siri_vehicle_location',
+  'siri_vehicle_location_distance_from_gtfs_stop',
+]
+export const VEHICLE_LOCATIONS_VIEW = 'siri_vehicle_location'
 
 export function setupStatements(extensionRepository: string) {
   return [
@@ -9,7 +33,10 @@ export function setupStatements(extensionRepository: string) {
     'LOAD httpfs',
     "SET s3_region = 'us-east-1'",
     "SET s3_url_style = 'vhost'",
-    `CREATE VIEW ${VEHICLE_LOCATIONS_VIEW} AS SELECT * FROM read_parquet('${VEHICLE_LOCATIONS_FILES}')`,
+    ...VIEWS.map(
+      (view) =>
+        `CREATE VIEW ${view} AS SELECT * FROM read_parquet('${BUCKET}/${view}/${EVERY_DAY}')`,
+    ),
   ]
 }
 
@@ -92,7 +119,7 @@ export function suggest(prefix: string, { columns, functions }: CompletionCandid
   const lower = prefix.toLowerCase()
   const seen = new Set<string>()
   const matches: string[] = []
-  for (const group of [[...columns, VEHICLE_LOCATIONS_VIEW], KEYWORDS, functions]) {
+  for (const group of [[...columns, ...VIEWS], KEYWORDS, functions]) {
     for (const word of group.toSorted((a, b) => a.localeCompare(b))) {
       const key = word.toLowerCase()
       if (key.startsWith(lower) && !seen.has(key)) {

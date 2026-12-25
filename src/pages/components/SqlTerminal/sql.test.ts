@@ -1,14 +1,45 @@
-import { formatCell, setupStatements, suggest, VEHICLE_LOCATIONS_VIEW, wordAt } from './sql'
+import { formatCell, setupStatements, suggest, wordAt } from './sql'
 
 describe('setupStatements', () => {
-  it('loads extensions from the given repository before creating the view', () => {
-    const statements = setupStatements('https://example.org/duckdb-extensions')
+  const statements = setupStatements('https://example.org/duckdb-extensions')
+  const views = statements.filter((statement) => statement.startsWith('CREATE VIEW'))
+
+  it('loads extensions from the given repository before creating the views', () => {
     expect(statements[0]).toBe(
       "SET custom_extension_repository = 'https://example.org/duckdb-extensions'",
     )
-    expect(statements.indexOf('LOAD httpfs')).toBeLessThan(statements.length - 1)
-    expect(statements.at(-1)).toContain(`CREATE VIEW ${VEHICLE_LOCATIONS_VIEW}`)
-    expect(statements.at(-1)).toContain("read_parquet('s3://databus-duckdb/transit_*.parquet')")
+    expect(statements.indexOf('LOAD httpfs')).toBeLessThan(statements.indexOf(views[0]))
+  })
+
+  it('exposes each pipeline dataset as a view over all of its YYYY/MM/DD.parquet days', () => {
+    const datasets = [
+      'gtfs_agency',
+      'gtfs_calendar',
+      'gtfs_ride',
+      'gtfs_ride_stop',
+      'gtfs_route',
+      'gtfs_routes',
+      'gtfs_stop',
+      'gtfs_stop_mot_id',
+      'gtfs_stop_times',
+      'gtfs_stops',
+      'gtfs_trips',
+      'siri_ride',
+      'siri_ride_durations',
+      'siri_ride_gtfs_ride',
+      'siri_ride_stop',
+      'siri_ride_stop_gtfs_stop',
+      'siri_route',
+      'siri_stop',
+      'siri_vehicle_location',
+      'siri_vehicle_location_distance_from_gtfs_stop',
+    ]
+    expect(views).toEqual(
+      datasets.map(
+        (name) =>
+          `CREATE VIEW ${name} AS SELECT * FROM read_parquet('s3://databus-duckdb/${name}/*/*/*.parquet')`,
+      ),
+    )
   })
 })
 
@@ -67,8 +98,11 @@ describe('suggest', () => {
     ])
   })
 
-  it('offers the view name', () => {
-    expect(suggest('siri', candidates)).toEqual([VEHICLE_LOCATIONS_VIEW])
+  it('offers the view names', () => {
+    expect(suggest('siri_v', candidates)).toEqual([
+      'siri_vehicle_location',
+      'siri_vehicle_location_distance_from_gtfs_stop',
+    ])
   })
 
   it('offers nothing for an empty prefix or a word already complete', () => {

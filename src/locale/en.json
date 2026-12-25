@@ -599,7 +599,7 @@
     "title": "SQL terminal",
     "tab": "Terminal",
     "loading": "Loading DuckDB…",
-    "ready": "Ready. Query the {{view}} view, for example: SELECT COUNT(*) FROM {{view}};",
+    "ready": "Ready. Query any of these views: {{views}}. For example: SELECT COUNT(*) FROM {{view}};",
     "placeholder": "SQL query, Enter to run, Tab to complete",
     "stop": "Stop query",
     "close": "Close",
