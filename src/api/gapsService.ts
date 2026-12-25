@@ -35,12 +35,15 @@ export function parseTime(time?: dayjs.ConfigType) {
   return utcDayjs
 }
 
+/** The most rides one request returns; the backend silently drops the rest. */
+export const GAPS_LIMIT = 10000
+
 export const getGapsAsync = (
   from: dayjs.Dayjs,
   to: dayjs.Dayjs,
   operatorId: string,
   lineRef: number,
-  limit = 10000,
+  limit = GAPS_LIMIT,
 ) => {
   return USER_CASE_API.ridesExecutionListGet({
     dateFrom: from.toDate(),

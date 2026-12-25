@@ -42,6 +42,7 @@
   "gaps_page_description": "Displays routes that did not take place according to schedule by user-given bus operator, route number. route & date",
   "gaps_patterns_page_title": "Patterns of Missed Trips",
   "gaps_patterns_page_description": "A graphic display of routes performed according to schedule, grouped by time of day\\severity, by user-given bus operator, route number, route & date",
+  "gaps_patterns_results_cut_off": "There are too many rides in the selected range, so only rides up to {{date}} are shown. Choose a shorter date range to see all the data.",
   "gaps_tooltip_rides_executed": "{{percentage}}% of rides were executed ({{actual}}/{{planned}})",
   "singleline_map_page_title": "Trip Route",
   "singleline_map_page_description": "Display of bus route on map by user-given bus operator, vehicle number, route number, route, date & time",
