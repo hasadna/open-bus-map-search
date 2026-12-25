@@ -12,8 +12,7 @@ node --test scripts/stride-smoke.test.js # offline
 node scripts/stride-smoke.js            # explicitly invoked live, up to 7 GET requests
 ```
 
-The diagnostic samples up to eight assignments on public Rehovot Egged line 15 (route ref
-11650) in a two-hour UTC window on the last elapsed Israeli weekday (Sunday–Thursday)
+The diagnostic samples up to eight assignments on public Rehovot Egged line 15 (route ref 11650) in a two-hour UTC window on the last elapsed Israeli weekday (Sunday–Thursday)
 and the same weekday one week earlier. It checks response shape, route and time filters,
 nullable GTFS and archive boundary identifiers, and one older linked stop plan per backend
 if present. It logs counts rather than IDs or vehicle data, and exits nonzero on transport
@@ -28,11 +27,11 @@ These are source configurations and proposed changes, **not** evidence that a pr
 scrape is active, a series exists, or an alert currently fires. The deployed dashboards
 and rules have not been inspected.
 
-| Deployment | Verified public source | Operational coverage |
-| --- | --- | --- |
-| Legacy Stride | [Monitoring chart](https://github.com/hasadna/hasadna-k8s/blob/3505b72b2b8361fdd5b9d768a25d2452bdf959c9/apps/monitoring/templates/stride-db-scrape-configs.yaml) defines node and PostgreSQL scrapes; [IaC](https://github.com/hasadna/hasadna-iac/blob/main/modules/openbus/statuscake.tf) defines HTTP availability checks. | Actual target status, source freshness, and linkage alerts unverified. |
-| Existing AWS Stride Lite | [Deployment notes](https://github.com/NoamGaash/stride-lite/blob/7efd9359d4c7323de7de071528147194f8d3e638/docs/DEPLOYMENT.md); [production check script](https://github.com/NoamGaash/stride-lite/blob/7efd9359d4c7323de7de071528147194f8d3e638/scripts/check-production.sh) checks snapshot age and refresh exceptions. | Execution and alert ownership unverified. |
-| Proposed Hasadna Lite migration | [Kubernetes #56](https://github.com/hasadna/hasadna-k8s/pull/56) and [IaC #5](https://github.com/hasadna/hasadna-iac/pull/5) propose node/ClickHouse scrapes; both are open; app disabled in the proposed chart. | Not deployed by this PR. Respect target gating feedback and upstream dependency [Lite #95](https://github.com/NoamGaash/stride-lite/pull/95) before enabling the pinned image. |
+| Deployment                      | Verified public source                                                                                                                                                                                                                                                                                                        | Operational coverage                                                                                                                                                           |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Legacy Stride                   | [Monitoring chart](https://github.com/hasadna/hasadna-k8s/blob/3505b72b2b8361fdd5b9d768a25d2452bdf959c9/apps/monitoring/templates/stride-db-scrape-configs.yaml) defines node and PostgreSQL scrapes; [IaC](https://github.com/hasadna/hasadna-iac/blob/main/modules/openbus/statuscake.tf) defines HTTP availability checks. | Actual target status, source freshness, and linkage alerts unverified.                                                                                                         |
+| Existing AWS Stride Lite        | [Deployment notes](https://github.com/NoamGaash/stride-lite/blob/7efd9359d4c7323de7de071528147194f8d3e638/docs/DEPLOYMENT.md); [production check script](https://github.com/NoamGaash/stride-lite/blob/7efd9359d4c7323de7de071528147194f8d3e638/scripts/check-production.sh) checks snapshot age and refresh exceptions.      | Execution and alert ownership unverified.                                                                                                                                      |
+| Proposed Hasadna Lite migration | [Kubernetes #56](https://github.com/hasadna/hasadna-k8s/pull/56) and [IaC #5](https://github.com/hasadna/hasadna-iac/pull/5) propose node/ClickHouse scrapes; both are open; app disabled in the proposed chart.                                                                                                              | Not deployed by this PR. Respect target gating feedback and upstream dependency [Lite #95](https://github.com/NoamGaash/stride-lite/pull/95) before enabling the pinned image. |
 
 ## Integration plan with existing monitoring
 
@@ -41,13 +40,13 @@ present, missing, or unverified, plus last sample timestamp and relevant dashboa
 Only add missing signals in the owning backend/monitoring repository. Reuse exporters,
 existing scrape jobs and alert routing; do not introduce another scheduler in this frontend.
 
-| Signal | Meaning and acceptance criteria |
-| --- | --- |
-| API availability and contract | Existing HTTP checks or bounded probes; distinguish response/contract errors and target absent/disabled from healthy. A 200 response alone is not data freshness. |
-| Ingestion freshness | Last successful snapshot load, compared to expected source cadence and grace; distinguish scrape health from source age. |
-| Source observation freshness | Vehicle observation timestamp age independent of latest loaded snapshot. A fresh snapshot of stale observations is not fresh vehicle data. |
+| Signal                        | Meaning and acceptance criteria                                                                                                                                                                                                                                      |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API availability and contract | Existing HTTP checks or bounded probes; distinguish response/contract errors and target absent/disabled from healthy. A 200 response alone is not data freshness.                                                                                                    |
+| Ingestion freshness           | Last successful snapshot load, compared to expected source cadence and grace; distinguish scrape health from source age.                                                                                                                                             |
+| Source observation freshness  | Vehicle observation timestamp age independent of latest loaded snapshot. A fresh snapshot of stale observations is not fresh vehicle data.                                                                                                                           |
 | Link eligibility and coverage | For each mature GTFS cohort, count distinct planned trips as unlinked, uniquely exactly linked, or multiply linked; reconcile to the planned denominator. Pending eligibility, stale or absent measurements, and unavailable feed identity remain unknown, not zero. |
-| Existing operational failures | Reuse recorded ingestion/refresh failures and applicable backend-specific metrics from existing dashboards. |
+| Existing operational failures | Reuse recorded ingestion/refresh failures and applicable backend-specific metrics from existing dashboards.                                                                                                                                                          |
 
 Lite's [status implementation](https://github.com/NoamGaash/stride-lite/blob/7efd9359d4c7323de7de071528147194f8d3e638/api/src/status.ts)
 uses newest **seen** archive snapshot, not the time of vehicle fixes or completion of
