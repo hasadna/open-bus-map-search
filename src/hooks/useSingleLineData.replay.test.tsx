@@ -113,11 +113,11 @@ describe('single-line archive replay: Rehovot circular line 15, December 22', ()
         }),
       )
     })
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
     const wrapper = ({ children }: PropsWithChildren) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     )
-    const { result } = renderHook(
+    const { result, unmount } = renderHook(
       () =>
         useSingleLineData({
           operatorId: '3',
@@ -128,58 +128,71 @@ describe('single-line archive replay: Rehovot circular line 15, December 22', ()
         }),
       { wrapper },
     )
-    await waitFor(() => expect(result.current.positionGroups).toHaveLength(1))
-    await waitFor(() => expect(result.current.plannedRouteStops.length).toBeGreaterThan(0))
+    try {
+      await waitFor(() => expect(result.current.positionGroups).toHaveLength(1))
+      await waitFor(() => expect(result.current.plannedRouteStops.length).toBeGreaterThan(0))
 
-    expect(result.current.options.map(({ value }) => value)).toEqual(['06:45', '09:50'])
-    expect(result.current.startTime).toBe(c.time)
-    expect(locationsList).toHaveBeenCalledWith(
-      expect.objectContaining({ siriRidesIds: String(c.ride.id) }),
-    )
-    const ride = SiriRideWithRelatedPydanticModelFromJSON(c.ride)
-    const plan = GtfsRideWithRelatedPydanticModelFromJSON(c.plan)
-    expect(plan.startTime).toEqual(ride.scheduledStartTime)
-    expect(plan.gtfsRouteId).toBe(c.routeId)
-    expect(plan.gtfsRouteDate).toEqual(new Date(fixture.date))
-    expect(ride.gtfsRideGtfsRouteId).toBe(c.backend === 'lite' ? undefined : c.routeId)
-    expect(ride.gtfsRideStartTime).toEqual(c.backend === 'lite' ? undefined : plan.startTime)
-    expect(ride.durationMinutes).toBe(c.ride.duration_minutes)
-    const group = result.current.positionGroups[0]
-    expect(archived).toHaveLength(c.expected.rawCount)
-    expect(group.positions).toHaveLength(c.expected.uniqueFixes)
-    expect(ride.gtfsRideId).toBe(c.backend === 'lite' ? undefined : c.plan.id)
-    for (const { point } of group.positions) {
-      expect(point?.siriRideId).toBe(ride.id)
-      expect(point?.siriRideGtfsRideId).toBe(ride.gtfsRideId)
-      expect(point?.siriRideFirstVehicleLocationId).toBe(ride.firstVehicleLocationId)
-      expect(point?.siriRideLastVehicleLocationId).toBe(ride.lastVehicleLocationId)
-      expect(point?.siriRideScheduledStartTime).toEqual(ride.scheduledStartTime)
-    }
-    // Archive-bound IDs refer to raw rows, not necessarily the one retained
-    // by physical-fix deduplication.
-    expect(archived.some((p) => p.id === ride.firstVehicleLocationId)).toBe(true)
-    expect(archived.some((p) => p.id === ride.lastVehicleLocationId)).toBe(true)
-    for (const row of archived) {
-      expect(findPositionByFixKey([group], locationFixKey(row))).not.toBeNull()
-    }
-    const gaps = pingGaps(group.positions)
-    expect(distinctPingCount(group.positions)).toBe(c.expected.uniqueTimes)
-    expect(Math.max(...gaps.map(({ gapMs }) => gapMs))).toBe(c.expected.maxGapMs)
-    expect(classifyGap(c.expected.maxGapMs, medianPingInterval(group.positions))).toBe('gap')
+      expect(result.current.options.map(({ value }) => value)).toEqual(['06:45', '09:50'])
+      expect(result.current.startTime).toBe(c.time)
+      expect(locationsList).toHaveBeenCalledWith(
+        expect.objectContaining({ siriRidesIds: String(c.ride.id) }),
+      )
+      const ride = SiriRideWithRelatedPydanticModelFromJSON(c.ride)
+      const plan = GtfsRideWithRelatedPydanticModelFromJSON(c.plan)
+      expect(plan.startTime).toEqual(ride.scheduledStartTime)
+      expect(plan.gtfsRouteId).toBe(c.routeId)
+      expect(plan.gtfsRouteDate).toEqual(new Date(fixture.date))
+      expect(ride.gtfsRideGtfsRouteId).toBe(c.backend === 'lite' ? undefined : c.routeId)
+      expect(ride.gtfsRideStartTime).toEqual(c.backend === 'lite' ? undefined : plan.startTime)
+      expect(ride.durationMinutes).toBe(c.ride.duration_minutes)
+      const group = result.current.positionGroups[0]
+      expect(archived).toHaveLength(c.expected.rawCount)
+      expect(group.positions).toHaveLength(c.expected.uniqueFixes)
+      expect(ride.gtfsRideId).toBe(c.backend === 'lite' ? undefined : c.plan.id)
+      for (const { point } of group.positions) {
+        expect(point?.siriRideId).toBe(ride.id)
+        expect(point?.siriRideGtfsRideId).toBe(ride.gtfsRideId)
+        expect(point?.siriRideFirstVehicleLocationId).toBe(ride.firstVehicleLocationId)
+        expect(point?.siriRideLastVehicleLocationId).toBe(ride.lastVehicleLocationId)
+        expect(point?.siriRideScheduledStartTime).toEqual(ride.scheduledStartTime)
+      }
+      // Archive-bound IDs refer to raw rows, not necessarily the one retained
+      // by physical-fix deduplication.
+      expect(archived.some((p) => p.id === ride.firstVehicleLocationId)).toBe(true)
+      expect(archived.some((p) => p.id === ride.lastVehicleLocationId)).toBe(true)
+      for (const row of archived) {
+        const match = findPositionByFixKey([group], locationFixKey(row))
+        expect(match).not.toBeNull()
+        expect(locationFixKey(group.positions[match!.positionIndex].point!)).toBe(
+          locationFixKey(row),
+        )
+      }
+      const gaps = pingGaps(group.positions)
+      expect(distinctPingCount(group.positions)).toBe(c.expected.uniqueTimes)
+      expect(Math.max(...gaps.map(({ gapMs }) => gapMs))).toBe(c.expected.maxGapMs)
+      expect(classifyGap(c.expected.maxGapMs, medianPingInterval(group.positions))).toBe('gap')
 
-    // The planned start and end are distinct stop codes less than 100m apart.
-    // Both must remain distinguishable on the representative map polyline.
-    const first = result.current.plannedRouteStops.find((s) => s.stopSequence === 1)!
-    const last = result.current.plannedRouteStops.find((s) => s.stopSequence === 64)!
-    expect(first.code).not.toBe(last.code)
-    expect(
-      distanceMeters(
+      const stops = result.current.plannedRouteStops
+      expect(stops).toHaveLength(64)
+      expect(stops.filter((s) => s.code === '31100').map((s) => s.stopSequence)).toEqual([25, 43])
+
+      // The planned start and end are distinct stop codes about 54m apart.
+      // Both must remain distinguishable on the representative map polyline.
+      const first = result.current.plannedRouteStops.find((s) => s.stopSequence === 1)!
+      const last = result.current.plannedRouteStops.find((s) => s.stopSequence === 64)!
+      expect(first.code).not.toBe(last.code)
+      const terminalDistance = distanceMeters(
         [first.location.latitude, first.location.longitude],
         [last.location.latitude, last.location.longitude],
-      ),
-    ).toBeLessThan(100)
-    expect(last.minutesFromRouteStartTime).toBe(73)
-    // This replay checks observed evidence only. It never labels service as
-    // partial or complete from the gaps or the nearby circular endpoints.
+      )
+      expect(terminalDistance).toBeGreaterThan(50)
+      expect(terminalDistance).toBeLessThan(60)
+      expect(last.minutesFromRouteStartTime).toBe(73)
+      // This replay checks observed evidence only. It never labels service as
+      // partial or complete from the gaps or the nearby circular endpoints.
+    } finally {
+      unmount()
+      client.clear()
+    }
   })
 })
