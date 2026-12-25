@@ -42,6 +42,7 @@ export type PeerContext = {
   totalBuckets: number
   snapshotHealth?: SnapshotHealth
   peerStatus?: CoverageStatus
+  budgetExhausted?: boolean
 }
 type BoundaryContext = { candidate: PartialRouteCandidate; evidence: PeerContext }
 type Context = Record<Side, BoundaryContext | null>
@@ -135,7 +136,8 @@ export function peerScope(
     rideId: p.siriRideId,
     gtfsRideId: p.siriRideGtfsRideId,
     vehicle: p.siriRideVehicleRef,
-    locations,
+    // The missing endpoint, not the first/last observed fix, is the local control.
+    locations: [side === 'start' ? missing[0].loc : missing.at(-1)!.loc],
     buckets,
   }
 }
@@ -353,7 +355,13 @@ export type FetchPeerRows = (
   request: SiriVehicleLocationsListGetRequest,
 ) => Promise<Row[] | undefined>
 export type FetchSnapshotRows = (hour: string) => Promise<SiriSnapshotPydanticModel[] | undefined>
-export type FetchContextRows = { peers: FetchPeerRows; snapshots: FetchSnapshotRows }
+export type FetchContextRows = {
+  peers: FetchPeerRows
+  snapshots: FetchSnapshotRows
+  // Reserve a complete boundary atomically, including shared cache keys.
+  reserve?: (scope: Scope) => boolean
+  cost?: (scope: Scope) => number
+}
 
 const contextSignal = (signal: AbortSignal) => ({
   signal: AbortSignal.any([signal, AbortSignal.timeout(25_000)]),
@@ -365,18 +373,28 @@ export function boundedPeerFetcher(
   maxRequests = MAX_PEER_REQUESTS_PER_SCAN,
 ): FetchContextRows {
   let remaining = maxRequests
+  const reserved = new Set<string>()
+  const keys = (scope: Scope) => [
+    ...scope.buckets.map((bucket) => 'p:' + JSON.stringify(peerRequest(scope, bucket))),
+    ...snapshotHourKeys(scope).map((hour) => 's:' + hour),
+  ]
+  const cost = (scope: Scope) => keys(scope).filter((key) => !reserved.has(key)).length
   const peerCache = new Map<string, Promise<Row[] | undefined>>()
   const snapshotCache = new Map<string, Promise<SiriSnapshotPydanticModel[] | undefined>>()
   function cached<T>(
     cache: Map<string, Promise<T[] | undefined>>,
     key: string,
     request: () => Promise<T[]>,
+    reservationKey: string,
   ): Promise<T[] | undefined> {
     signal.throwIfAborted()
     const existing = cache.get(key)
     if (existing) return existing
-    if (remaining <= 0) return Promise.resolve(undefined)
-    remaining--
+    if (!reserved.has(reservationKey)) {
+      if (remaining <= 0) return Promise.resolve(undefined)
+      remaining--
+      reserved.add(reservationKey)
+    }
     const response = request().catch(() => {
       signal.throwIfAborted()
       return undefined
@@ -385,20 +403,36 @@ export function boundedPeerFetcher(
     return response
   }
   return {
+    cost,
+    reserve: (scope) => {
+      signal.throwIfAborted()
+      const needed = cost(scope)
+      if (needed > remaining) return false
+      remaining -= needed
+      keys(scope).forEach((key) => reserved.add(key))
+      return true
+    },
     peers: (request) =>
-      cached(peerCache, JSON.stringify(request), () =>
-        SIRI_API.siriVehicleLocationsListGet(request, contextSignal(signal)),
+      cached(
+        peerCache,
+        JSON.stringify(request),
+        () => SIRI_API.siriVehicleLocationsListGet(request, contextSignal(signal)),
+        'p:' + JSON.stringify(request),
       ),
     snapshots: (hour) =>
-      cached(snapshotCache, hour, () =>
-        SIRI_API.siriSnapshotsListGet(
-          {
-            snapshotIdPrefix: hour,
-            limit: SNAPSHOT_LIMIT,
-            getCount: false,
-          },
-          contextSignal(signal),
-        ),
+      cached(
+        snapshotCache,
+        hour,
+        () =>
+          SIRI_API.siriSnapshotsListGet(
+            {
+              snapshotIdPrefix: hour,
+              limit: SNAPSHOT_LIMIT,
+              getCount: false,
+            },
+            contextSignal(signal),
+          ),
+        's:' + hour,
       ),
   }
 }
@@ -411,13 +445,26 @@ export async function screenPeerContext(
 ): Promise<PeerScreenResult> {
   if (result.status !== 'review') return result
   const context: Context = { start: null, end: null }
-  for (const side of ['start', 'end'] as const) {
-    signal.throwIfAborted()
+  const boundaries = (['start', 'end'] as const).flatMap((side) => {
     const candidate = result[side]
-    if (!candidate) continue
-    const scope = peerScope(group, side, candidate)
+    return candidate ? [{ side, candidate, scope: peerScope(group, side, candidate) }] : []
+  })
+  // Choose the cheaper complete assessment first, independent of side. Reserve
+  // both affordable boundaries synchronously before any network awaits.
+  boundaries.sort(
+    (a, b) =>
+      (a.scope ? (fetch.cost?.(a.scope) ?? a.scope.buckets.length) : Infinity) -
+      (b.scope ? (fetch.cost?.(b.scope) ?? b.scope.buckets.length) : Infinity),
+  )
+  const allocated = boundaries.map((boundary) => ({
+    ...boundary,
+    allowed: !boundary.scope || (fetch.reserve?.(boundary.scope) ?? true),
+  }))
+  for (const { side, candidate, scope, allowed } of allocated) {
+    signal.throwIfAborted()
     let evidence = insufficient(scope?.buckets.length)
-    if (scope) {
+    if (!allowed) evidence.budgetExhausted = true
+    else if (scope) {
       try {
         const rows: Row[] = []
         let complete = true

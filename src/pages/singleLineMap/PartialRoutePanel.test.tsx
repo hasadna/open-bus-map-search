@@ -1,6 +1,6 @@
 import type { GtfsRideStopWithRelatedPydanticModel } from '@hasadna/open-bus-api-client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import i18n from 'src/locale/allTranslations'
 import { civilDate } from 'src/model/time/civilDate'
 import type { PositionGroup } from 'src/pages/components/map-related/map-types'
@@ -104,11 +104,19 @@ beforeEach(() => {
             siriRouteLineRef: line,
             siriRouteOperatorRef: 3,
             recordedAtTime: new Date(start + i * 60_000),
-            lat: 32.058 + (i % 2) * 0.001,
+            lat: 32.05 + (i % 2) * 0.001,
             lon: 34.81,
           })),
       ).flat()
-      return Promise.resolve(rows)
+      return Promise.resolve([
+        ...rows,
+        ...rows.map((row) => ({
+          ...row,
+          lat: row.lat + 0.028,
+          siriRideId: row.siriRideId + 10,
+          siriRideVehicleRef: row.siriRideVehicleRef + 'end',
+        })),
+      ])
     },
   )
   stopsMock.mockReset()
@@ -144,6 +152,58 @@ describe('PartialRoutePanel', () => {
     expect(await screen.findByText(i18n.t('partial_route_start_uncertain'))).toBeInTheDocument()
     expect(screen.getByText(i18n.t('partial_route_end_uncertain'))).toBeInTheDocument()
     expect(screen.queryByText(i18n.t('partial_route_start_candidate'))).not.toBeInTheDocument()
+  })
+  it('rechecks at the grace deadline and requests refreshed positions without remounting', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(time(67).getTime() - 1000)
+    const refresh = vi.fn()
+    try {
+      render(
+        <QueryClientProvider
+          client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <PartialRoutePanel
+            positionGroups={[group]}
+            routeIds={[100]}
+            date={civilDate('2024-02-12')!}
+            scheduledTime="04:30"
+            onRefreshPositions={refresh}
+          />
+        </QueryClientProvider>,
+      )
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100)
+      })
+      expect(screen.getByText(i18n.t('partial_route_insufficient_unfinished'))).toBeInTheDocument()
+      expect(refresh).not.toHaveBeenCalled()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(900)
+      })
+      expect(refresh).toHaveBeenCalledTimes(1)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(100)
+      })
+      expect(
+        screen.queryByText(i18n.t('partial_route_insufficient_unfinished')),
+      ).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+  it('shares context requests across simultaneous cards', async () => {
+    const second = {
+      ...group,
+      label: 'second',
+      positions: group.positions.map((p) => ({
+        ...p,
+        point: { ...p.point!, siriRideId: 101, siriRideVehicleRef: 'second' },
+      })),
+    }
+    renderPanel([group, second])
+    await waitFor(() =>
+      expect(screen.getAllByText(i18n.t('partial_route_start_candidate'))).toHaveLength(2),
+    )
+    expect(peersMock).toHaveBeenCalledTimes(7)
+    expect(snapshotsMock).toHaveBeenCalledTimes(1)
   })
   it('never queries the plan on an incomplete archive', () => {
     renderPanel([{ ...group, rideArchiveComplete: false }])
