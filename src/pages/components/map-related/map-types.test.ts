@@ -1,5 +1,6 @@
 import type { SiriVehicleLocationWithRelatedPydanticModel } from '@hasadna/open-bus-api-client'
 import { uniqBy } from 'es-toolkit/compat'
+import { generator, shuffled } from '../utils/deterministicTestCases'
 import { findPositionByFixKey, locationFixKey, type PositionGroup, toPoint } from './map-types'
 
 const location = (
@@ -66,4 +67,38 @@ describe('findPositionByFixKey', () => {
     expect(findPositionByFixKey(groups, locationFixKey(elsewhere))).toBeNull()
     expect(findPositionByFixKey([], locationFixKey(first))).toBeNull()
   })
+})
+
+const invariantEpoch = Date.parse('2026-12-22T04:45:00Z')
+
+describe('fix identity invariants', () => {
+  it.each(Array.from({ length: 24 }, (_, i) => i + 1))(
+    'deduplicates re-emissions without merging distinct vehicles or conflicting fixes (seed %i)',
+    (seed) => {
+      const next = generator(seed)
+      const fix: SiriVehicleLocationWithRelatedPydanticModel = {
+        id: 1,
+        siriRideVehicleRef: 'synthetic-A',
+        recordedAtTime: new Date(invariantEpoch + next(600_000)),
+        lat: 31 + next(10_000) / 10_000,
+        lon: 34 + next(10_000) / 10_000,
+      }
+      const same = { ...fix, id: 2 }
+      const otherVehicle = { ...fix, id: 3, siriRideVehicleRef: 'synthetic-B' }
+      const otherTime = {
+        ...fix,
+        id: 4,
+        recordedAtTime: new Date(fix.recordedAtTime!.getTime() + 1),
+      }
+      const otherLat = { ...fix, id: 5, lat: fix.lat! + 0.001 }
+      const otherLon = { ...fix, id: 6, lon: fix.lon! + 0.001 }
+      const rows = shuffled([fix, same, otherVehicle, otherTime, otherLat, otherLon], next)
+      expect(uniqBy(rows, locationFixKey)).toHaveLength(5)
+      expect(locationFixKey(fix)).toBe(locationFixKey(same))
+      expect(
+        new Set([fix, otherVehicle, otherTime, otherLat, otherLon].map(locationFixKey)).size,
+      ).toBe(5)
+      expect(toPoint(fix).recordedAtTime).toBe(toPoint(same).recordedAtTime)
+    },
+  )
 })

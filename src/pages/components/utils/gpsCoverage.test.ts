@@ -1,7 +1,9 @@
 import { Point } from 'src/pages/components/map-related/map-types'
+import { generator, shuffled } from './deterministicTestCases'
 import {
   classifyGap,
   distanceMeters,
+  distinctPingCount,
   gapSeverity,
   medianPingInterval,
   pingGaps,
@@ -176,4 +178,65 @@ describe('gapSeverity', () => {
   it('ramps linearly between the median and the dropout threshold', () => {
     expect(gapSeverity(37_500, median)).toBeCloseTo(0.5) // ratio 2.5, halfway from 1× to 4×
   })
+})
+
+const invariantEpoch = Date.parse('2026-12-22T04:45:00Z')
+const point = (recordedAtTime: number | undefined, loc: Point['loc'] = [32, 34.8]): Point => ({
+  color: 0,
+  loc,
+  recordedAtTime,
+})
+
+describe('GPS coverage invariants', () => {
+  it('ignores an infinite timestamp when two finite pings form a single gap', () => {
+    expect(pingGaps([ping(base), ping(Infinity), ping(base + 10_000)]).map((g) => g.gapMs)).toEqual(
+      [10_000],
+    )
+  })
+
+  it.each(Array.from({ length: 48 }, (_, i) => i + 1))(
+    'preserves temporal coverage under row reordering, re-emissions and conflicting coordinates (seed %i)',
+    (seed) => {
+      const next = generator(seed)
+      // Vary cadence, include a potentially long dropout and vary trace length.
+      const times = [invariantEpoch]
+      for (let i = 0, length = 2 + next(12); i < length; i++) {
+        times.push(times.at(-1)! + 1_000 + next(300_000))
+      }
+      const clean = times.map((t) => point(t))
+      const invalid = [undefined, 0, -1, NaN, Infinity, -Infinity].map((t) => point(t))
+      const noisy = shuffled(
+        [...clean, ...clean.map((p) => ({ ...p, loc: [31.1, 35.8] as Point['loc'] })), ...invalid],
+        next,
+      )
+      // Only temporal metrics are invariant: a conflicting fix's location
+      // cannot be determined from this data.
+      const gaps = pingGaps(noisy)
+      const durations = times.slice(1).map((t, i) => t - times[i])
+      expect(gaps.map((g) => g.gapMs)).toEqual(durations)
+      expect(distinctPingCount(noisy)).toBe(times.length)
+      expect(medianPingInterval(noisy)).toBe(medianPingInterval(clean))
+      expect(gaps.every((g) => Number.isFinite(g.gapMs) && g.gapMs > 0)).toBe(true)
+      expect(gaps.reduce((sum, g) => sum + g.gapMs, 0)).toBe(times.at(-1)! - times[0])
+    },
+  )
+
+  it.each([1, 15_000, 59_999, 180_000])(
+    'has monotone bounded coverage severity (baseline %i ms)',
+    (baseline) => {
+      const order = { ok: 0, sparse: 1, gap: 2 }
+      let previousSeverity = 0
+      let previousClass = 0
+      for (let i = 0; i <= 80; i++) {
+        const gap = (i * baseline) / 10
+        const severity = gapSeverity(gap, baseline)
+        expect(severity).toBeGreaterThanOrEqual(previousSeverity)
+        expect(severity).toBeLessThanOrEqual(1)
+        const classification = order[classifyGap(gap, baseline)]
+        expect(classification).toBeGreaterThanOrEqual(previousClass)
+        previousSeverity = severity
+        previousClass = classification
+      }
+    },
+  )
 })

@@ -83,3 +83,27 @@ describe('formatStartTimeForQuery', () => {
     expect(formatStartTimeForQuery(undefined)).toBe('')
   })
 })
+
+describe('wall-clock time invariants', () => {
+  it('rejects seconds outside the valid range (00:00:60)', () => {
+    expect(normalizeScheduledTime('00:00:60')).toBeUndefined()
+  })
+
+  it('round-trips every valid wall-clock minute and rejects malformed hour, minute and second fields', () => {
+    const pad = (n: number) => String(n).padStart(2, '0')
+    for (let hour = 0; hour < 24; hour++) {
+      for (let minute = 0; minute < 60; minute++) {
+        const time = `${pad(hour)}:${pad(minute)}`
+        const queryTime = formatStartTimeForQuery(time)
+        expect(parseStartTimeToken(queryTime)?.scheduledTime).toBe(time)
+        expect(normalizeScheduledTime(`${time}:59`)).toBe(time)
+        expect(normalizeScheduledTime(`${time}:60`)).toBeUndefined()
+      }
+    }
+    for (let n = 24; n < 100; n++) expect(normalizeScheduledTime(`${n}:00`)).toBeUndefined()
+    for (let n = 60; n < 100; n++) {
+      expect(normalizeScheduledTime(`00:${n}`)).toBeUndefined()
+      expect(normalizeScheduledTime(`00:00:${n}`)).toBeUndefined()
+    }
+  })
+})
