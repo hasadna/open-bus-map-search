@@ -1,12 +1,9 @@
 import { formatCell, setupStatements, suggest, VEHICLE_LOCATIONS_VIEW, wordAt } from './sql'
 
 describe('setupStatements', () => {
-  it('loads extensions from the given repository before creating the view', () => {
-    const statements = setupStatements('https://example.org/duckdb-extensions')
-    expect(statements[0]).toBe(
-      "SET custom_extension_repository = 'https://example.org/duckdb-extensions'",
-    )
-    expect(statements.indexOf('LOAD httpfs')).toBeLessThan(statements.length - 1)
+  it('creates the view over the bucket after configuring S3', () => {
+    const statements = setupStatements()
+    expect(statements.slice(0, -1).every((statement) => statement.startsWith('SET s3_'))).toBe(true)
     expect(statements.at(-1)).toContain(`CREATE VIEW ${VEHICLE_LOCATIONS_VIEW}`)
     expect(statements.at(-1)).toContain("read_parquet('s3://databus-duckdb/transit_*.parquet')")
   })

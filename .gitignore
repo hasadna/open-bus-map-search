@@ -35,3 +35,4 @@ storybook-static
 
 # fetched by scripts/fetch-duckdb-extensions.js on install
 /public/duckdb-extensions
+/public/stride-parquet

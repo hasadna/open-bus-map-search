@@ -10,14 +10,21 @@ import {
   UserCasesApi,
 } from '@hasadna/open-bus-api-client'
 import { setStrideLiteApiBasePath, strideApiBasePath } from './strideLite'
+import { strideParquetFetch } from './strideParquet/fetchApi'
 
 export const STRIDE_API_BASE_PATH = strideApiBasePath()
-export const STRIDE_API_CONFIG = new Configuration({ basePath: STRIDE_API_BASE_PATH })
+export const STRIDE_API_CONFIG = new Configuration({
+  basePath: STRIDE_API_BASE_PATH,
+  fetchApi: strideParquetFetch,
+})
 
 /** Apply a runtime backend change to the shared config used by all generated API clients. */
 export const applyStrideApiBasePath = (basePath?: string): void => {
   if (basePath !== undefined) setStrideLiteApiBasePath(basePath)
-  STRIDE_API_CONFIG.config = new Configuration({ basePath: strideApiBasePath() })
+  STRIDE_API_CONFIG.config = new Configuration({
+    basePath: strideApiBasePath(),
+    fetchApi: strideParquetFetch,
+  })
 }
 
 export const AGGREGATIONS_API = new AggregationsApi(STRIDE_API_CONFIG)
