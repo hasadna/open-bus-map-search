@@ -5,6 +5,7 @@ import type {
 } from '@hasadna/open-bus-api-client'
 import { computeDestinationPoint } from 'geolib'
 import { civilDate } from 'src/model/time/civilDate'
+import { generator, shuffled } from 'src/pages/components/utils/deterministicTestCases'
 import {
   getTrainDateRange,
   getTrainStationAverageDelays,
@@ -395,4 +396,80 @@ describe('train data', () => {
       { stationKey: '20', name: 'Beta', averageDelayMinutes: -1 },
     ])
   })
+})
+
+const invariantEpoch = Date.parse('2026-12-22T04:45:00Z')
+
+describe('train measurement invariants', () => {
+  it.each([
+    { name: 'grouped', order: [0, 1, 2, 3] },
+    { name: 'interleaved', order: [0, 2, 1, 3] },
+    { name: 'reverse chronological', order: [3, 1, 2, 0] },
+  ])(
+    'keeps separate SIRI ride assignments even when vehicle and planned departure coincide ($name)',
+    ({ order }) => {
+      const time = new Date(invariantEpoch)
+      const fix = {
+        siriRideVehicleRef: 'synthetic-A',
+        siriRideScheduledStartTime: time,
+        siriRouteLineRef: 1,
+        siriRideGtfsRideId: 100,
+        lat: 32,
+        lon: 34.8,
+      }
+      // Same vehicle, line, departure, GTFS ride and observation instants,
+      // but two distinct SIRI assignments. Do not stitch these into a trace.
+      const rows = [11, 12].flatMap((siriRideId) =>
+        [0, 60_000].map((offset) => ({
+          ...fix,
+          siriRideId,
+          recordedAtTime: new Date(time.getTime() + offset),
+        })),
+      )
+      const grouped = groupTrainRides(
+        order.map((i) => rows[i]),
+        [],
+      )
+      expect(grouped).toHaveLength(2)
+      expect(grouped.map((r) => r.rideId).sort()).toEqual([11, 12])
+      for (const ride of grouped) {
+        expect(ride.locations.map((p) => p.siriRideId)).toEqual([ride.rideId, ride.rideId])
+        expect(ride.locations.map((p) => p.recordedAtTime!.getTime())).toEqual([
+          time.getTime(),
+          time.getTime() + 60_000,
+        ])
+      }
+    },
+  )
+
+  it.each(Array.from({ length: 24 }, (_, i) => i + 1))(
+    'cannot turn geographically distant or temporally stale GPS fixes into station observations (seed %i)',
+    (seed) => {
+      const next = generator(seed)
+      // Synthetic station plus a plausible outlier in each generated direction.
+      const lat = 31 + next(10_000) / 10_000
+      const lon = 34.5 + next(5_000) / 10_000
+      const station = { gtfsStopLat: lat, gtfsStopLon: lon, arrivalTime: new Date(invariantEpoch) }
+      const distant = computeDestinationPoint(
+        { latitude: lat, longitude: lon },
+        3000 + next(10_000),
+        next(360),
+      )
+      const near = { lat, lon, recordedAtTime: new Date(invariantEpoch + 2 * 60_000) }
+      const outlier = {
+        lat: distant.latitude,
+        lon: distant.longitude,
+        recordedAtTime: new Date(invariantEpoch + 4 * 60_000),
+      }
+      const stale = { lat, lon, recordedAtTime: new Date(invariantEpoch + 31 * 60_000) }
+      const invalid = { lat, lon, recordedAtTime: new Date(NaN) }
+      const suspect = shuffled([outlier, stale, invalid], next)
+      const [withoutEvidence] = getTrainStationTimings([station], suspect)
+      expect(withoutEvidence.status).toBe('no-data')
+      expect(withoutEvidence.delayMinutes).toBeUndefined()
+      const clean = getTrainStationTimings([station], [near])
+      expect(clean[0]).toMatchObject({ status: 'on-time', delayMinutes: 2 })
+      expect(getTrainStationTimings([station], shuffled([near, ...suspect], next))).toEqual(clean)
+    },
+  )
 })
