@@ -7,6 +7,7 @@ import {
   toPoint,
 } from 'src/pages/components/map-related/map-types'
 import { MapWithLocationsAndPath } from 'src/pages/components/map-related/MapWithLocationsAndPath'
+import { isNoFixLocation } from 'src/pages/components/utils/gpsIntegrity'
 import { vehicleIDFormat } from 'src/pages/components/utils/rotueUtils'
 import type { TrainRideData } from './trainData'
 
@@ -15,6 +16,9 @@ export function TrainRideMap({ ride }: Readonly<{ ride: TrainRideData }>) {
     const positions = ride.locations
       .filter(({ lat, lon }) => Number.isFinite(lat) && Number.isFinite(lon))
       .map(toPoint)
+      // (-1, -1) is MOT's "no fix" sentinel, not a position — left in, it would be flagged as
+      // an out-of-country artifact and drag a claimed path out into the Atlantic.
+      .filter((point) => !isNoFixLocation(point.loc))
     if (positions.length === 0) return []
     return [
       {
@@ -55,6 +59,9 @@ export function TrainRideMap({ ride }: Readonly<{ ride: TrainRideData }>) {
         positionGroups={positionGroups}
         plannedRouteStops={plannedRouteStops}
         showNavigationButtons
+        // Trains lose GPS in tunnels and re-report on arrival (e.g. the approach to Jerusalem
+        // Yitzhak Navon), so their tracks carry the impossible jumps this draws apart.
+        flagGpsArtifacts
       />
     </Box>
   )
