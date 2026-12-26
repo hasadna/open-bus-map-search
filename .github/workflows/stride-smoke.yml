@@ -1,0 +1,32 @@
+name: Stride API Smoke
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/stride-smoke.yml'
+      - 'scripts/stride-smoke.js'
+      - 'scripts/stride-smoke.test.js'
+      - 'scripts/stride-smoke.md'
+      - '.env'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline-tests:
+    name: Smoke script unit tests (offline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: node --test scripts/stride-smoke.test.js
