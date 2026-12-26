@@ -20,6 +20,9 @@ export interface PositionGroup {
   label?: string
   /** Raw SIRI vehicle ref of the ride — used to deep-link the legend to the vehicle page. */
   vehicleRef?: string
+  /** Both archived boundary row IDs were fetched, before fix deduplication, without
+   * reaching the API limit. Does not certify uninterrupted tracking or passenger service. */
+  rideArchiveComplete?: boolean
 }
 
 export interface Path {

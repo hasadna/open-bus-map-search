@@ -3,6 +3,7 @@ import {
   classifyGap,
   distanceMeters,
   gapSeverity,
+  hasArchiveBoundaries,
   medianPingInterval,
   pingGaps,
 } from './gpsCoverage'
@@ -175,5 +176,34 @@ describe('gapSeverity', () => {
 
   it('ramps linearly between the median and the dropout threshold', () => {
     expect(gapSeverity(37_500, median)).toBeCloseTo(0.5) // ratio 2.5, halfway from 1× to 4×
+  })
+})
+
+describe('hasArchiveBoundaries', () => {
+  const row = (id: number) => ({
+    id,
+    recordedAtTime: new Date(base + id * MIN),
+    siriRideId: 10,
+    siriRideGtfsRideId: 20,
+    siriRideFirstVehicleLocationId: 1,
+    siriRideLastVehicleLocationId: 3,
+  })
+  it('requires both archived boundary IDs and a result below the query limit', () => {
+    expect(hasArchiveBoundaries([row(1), row(2), row(3)], 10, 4)).toBe(true)
+    expect(hasArchiveBoundaries([row(1), row(2), row(3)], 10, 3)).toBe(false)
+    expect(hasArchiveBoundaries([row(2), row(3)], 10, 4)).toBe(false)
+    expect(hasArchiveBoundaries([row(1), row(2)], 10, 4)).toBe(false)
+    // A newer fix exists beyond Stride's previously finalized last ID.
+    expect(hasArchiveBoundaries([row(1), row(3), row(4)], 10, 5)).toBe(false)
+  })
+  it('rejects inconsistent ride identities and archive metadata', () => {
+    expect(hasArchiveBoundaries([row(1), { ...row(3), siriRideId: 11 }], 10, 4)).toBe(false)
+    expect(hasArchiveBoundaries([row(1), { ...row(3), siriRideGtfsRideId: 21 }], 10, 4)).toBe(false)
+    expect(
+      hasArchiveBoundaries([row(1), { ...row(3), siriRideLastVehicleLocationId: 4 }], 10, 4),
+    ).toBe(false)
+    expect(hasArchiveBoundaries([{ ...row(1), siriRideFirstVehicleLocationId: -1 }], 10, 4)).toBe(
+      false,
+    )
   })
 })

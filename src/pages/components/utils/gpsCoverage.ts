@@ -1,3 +1,4 @@
+import type { SiriVehicleLocationWithRelatedPydanticModel } from '@hasadna/open-bus-api-client'
 import { getDistance } from 'geolib'
 import { Point } from 'src/pages/components/map-related/map-types'
 
@@ -117,4 +118,33 @@ export function gapSeverity(gapMs: number, medianMs: number): number {
   if (medianMs <= 0) return 0
   const ratio = gapMs / medianMs
   return Math.min(1, Math.max(0, (ratio - 1) / (GAP_FACTOR - 1)))
+}
+
+/** A bounded query contains the archived ride's first and last IDs, before GPS-fix dedup.
+ * This proves neither complete real-world tracking nor operation of the planned route. */
+export function hasArchiveBoundaries(
+  rows: SiriVehicleLocationWithRelatedPydanticModel[],
+  rideId: number,
+  limit: number,
+): boolean {
+  if (rows.length === 0 || rows.length >= limit) return false
+  const { siriRideFirstVehicleLocationId: first, siriRideLastVehicleLocationId: last } = rows[0]
+  const gtfsRideId = rows[0].siriRideGtfsRideId
+  const times = rows.map((row) =>
+    row.recordedAtTime == null ? NaN : new Date(row.recordedAtTime).getTime(),
+  )
+  if (times.some((time) => !Number.isFinite(time))) return false
+  return (
+    (first ?? 0) > 0 &&
+    (last ?? 0) > 0 &&
+    rows.every(
+      (row) =>
+        row.siriRideId === rideId &&
+        row.siriRideFirstVehicleLocationId === first &&
+        row.siriRideLastVehicleLocationId === last &&
+        row.siriRideGtfsRideId === gtfsRideId,
+    ) &&
+    rows.some((row, index) => row.id === first && times[index] === Math.min(...times)) &&
+    rows.some((row, index) => row.id === last && times[index] === Math.max(...times))
+  )
 }

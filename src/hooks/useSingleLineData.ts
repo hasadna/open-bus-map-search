@@ -12,11 +12,14 @@ import {
   ROUTE_COLORS,
   toPoint,
 } from 'src/pages/components/map-related/map-types'
+import { hasArchiveBoundaries } from 'src/pages/components/utils/gpsCoverage'
 import { routeStartEnd, vehicleIDFormat } from 'src/pages/components/utils/rotueUtils'
 import {
   normalizeStartTimeToken,
   parseStartTimeToken,
 } from 'src/pages/components/utils/startTimeUtils'
+
+const RIDE_LOCATION_LIMIT = 10000
 
 interface UseSingleLineDataOptions {
   operatorId?: string
@@ -41,7 +44,12 @@ export const useSingleLineData = ({
   const [options, setOptions] = useState<{ value: string; label: string }[]>([])
   const [rideIdsByToken, setRideIdsByToken] = useState<Map<string, number[]>>(new Map())
   const [vehicleRefById, setVehicleRefById] = useState<Map<number, string>>(new Map())
-  const [positionGroups, setPositionGroups] = useState<PositionGroup[]>([])
+  const [positionRefresh, setPositionRefresh] = useState(0)
+  const refreshPositions = useCallback(() => {
+    setLocationsAreLoading(true)
+    setPositionRefresh((n) => n + 1)
+  }, [])
+  const [positionResult, setPositionResult] = useState<{ key: string; groups: PositionGroup[] }>()
   const [locationsAreLoading, setLocationsAreLoading] = useState(false)
   const [optionsAreLoading, setOptionsAreLoading] = useState(false)
   const [error, setError] = useState<string>()
@@ -183,43 +191,65 @@ export const useSingleLineData = ({
     return () => controller.abort()
   }, [selectedRoute?.lineRef, operatorId, dayStart, dayEnd])
 
+  const positionKey = `${date}:${operatorId}:${lineNumber}:${routeKey}:${startTime}:${selectedRideIdsKey}`
+  const positionGroups = useMemo(
+    () => (positionResult?.key === positionKey ? positionResult.groups : []),
+    [positionKey, positionResult],
+  )
+
   // Fetch location pings for the selected ride(s), one group per vehicle
   useEffect(() => {
     const rideIds = selectedRideIdsKey ? selectedRideIdsKey.split(',').map(Number) : []
     if (!rideIds.length) {
-      setPositionGroups([])
+      setPositionResult(undefined)
+      setLocationsAreLoading(false)
       return
     }
+    const controller = new AbortController()
     setLocationsAreLoading(true)
     Promise.all(
       rideIds.map((rideId, idx) =>
-        SIRI_API.siriVehicleLocationsListGet({
-          siriRidesIds: rideId.toString(),
-          // siri_vehicle_location is sorted by time on the backend, so without a window a
-          // single ride is looked for across the whole history. A day either side keeps
-          // rides that cross midnight and late readings.
-          recordedAtTimeFrom: dayStart.subtract(1, 'day').toDate(),
-          recordedAtTimeTo: dayEnd.add(1, 'day').toDate(),
-          // Israel bounding box — drops null/zero-coordinate and stray pings at the API level
-          latGreaterOrEqual: 29.0,
-          latLowerOrEqual: 33.5,
-          lonGreaterOrEqual: 34.0,
-          lonLowerOrEqual: 36.3,
-          orderBy: 'recorded_at_time asc',
-          limit: 10000,
-          getCount: false,
-        }).then((data) => ({
+        SIRI_API.siriVehicleLocationsListGet(
+          {
+            siriRidesIds: rideId.toString(),
+            // siri_vehicle_location is sorted by time on the backend, so without a window a
+            // single ride is looked for across the whole history. A day either side keeps
+            // rides that cross midnight and late readings.
+            recordedAtTimeFrom: dayStart.subtract(1, 'day').toDate(),
+            recordedAtTimeTo: dayEnd.add(1, 'day').toDate(),
+            // Israel bounding box — drops null/zero-coordinate and stray pings at the API level
+            latGreaterOrEqual: 29.0,
+            latLowerOrEqual: 33.5,
+            lonGreaterOrEqual: 34.0,
+            lonLowerOrEqual: 36.3,
+            orderBy: 'recorded_at_time asc',
+            limit: RIDE_LOCATION_LIMIT,
+            getCount: false,
+          },
+          { signal: controller.signal },
+        ).then((data) => ({
           color: ROUTE_COLORS[idx % ROUTE_COLORS.length],
           label: vehicleIDFormat(vehicleRefById.get(rideId)) ?? String(idx + 1),
           vehicleRef: vehicleRefById.get(rideId),
           positions: uniqBy(data, locationFixKey).map(toPoint),
+          rideArchiveComplete: hasArchiveBoundaries(data, rideId, RIDE_LOCATION_LIMIT),
         })),
       ),
     )
-      .then(setPositionGroups)
-      .catch(console.error)
-      .finally(() => setLocationsAreLoading(false))
-  }, [selectedRideIdsKey, vehicleRefById, dayStart, dayEnd])
+      .then((groups) => {
+        if (!controller.signal.aborted) setPositionResult({ key: positionKey, groups })
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) {
+          setPositionResult(undefined)
+          console.error(err)
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLocationsAreLoading(false)
+      })
+    return () => controller.abort()
+  }, [selectedRideIdsKey, vehicleRefById, dayStart, dayEnd, positionKey, positionRefresh])
 
   // Fetch planned stops for the black polyline
   const stopsQuery = useQuery({
@@ -255,6 +285,7 @@ export const useSingleLineData = ({
 
   return {
     positionGroups,
+    refreshPositions,
     plannedRouteStops: stopsQuery.data ?? [],
     options,
     startTime,
